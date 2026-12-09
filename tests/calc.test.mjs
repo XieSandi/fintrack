@@ -906,5 +906,19 @@ function makeState() {
   assertEqual(sorted.join(","), "a,b,c,no1,no2", "compareSortOrder: ber-sortOrder dulu (asc), tanpa sortOrder di bawah dengan urutan asli");
 }
 
+// ================= accountBalances: assetDir "redeem" = dana MASUK =================
+// Cairkan pokok bond / jual CAPEX / cairkan JHT penuh: akun DIKREDIT (dulu jatuh ke cabang
+// transfer biasa dan malah didebit).
+{
+  const s = makeState();
+  s.accounts = [{ id: "acc", name: "Bank", currency: "IDR", type: "bank", initialBalance: 1000 }];
+  s.assets = [{ id: "b1", type: "bond", principal: 500, currency: "IDR", redeemed: true }];
+  s.transactions = [
+    { type: "transfer", amount: 500, accountId: "acc", toAccountId: null, assetId: "b1", assetDir: "redeem", month: "2026-03", date: "2026-03-01" },
+  ];
+  assertEqual(calc.accountBalances(s).acc, 1500, "accountBalances: redeem ngredit akun (bukan debit)");
+  assertEqual(calc.totalCashIDR(s), 1500, "totalCashIDR: ikut naik abis redeem");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

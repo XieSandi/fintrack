@@ -42,7 +42,8 @@ export function accountBalances(state) {
       // akun dikredit, ga ada akun lain yang didebit — BUKAN income (uang pinjaman bukan pendapatan).
       if (t.debtId && t.debtDir === "borrow") {
         bal[t.accountId] = (bal[t.accountId] || 0) + amt;
-      } else if (t.fromGoalId || (t.assetId && t.assetDir === "sell")) {
+      // "redeem" (cairkan pokok bond / jual CAPEX / cairkan JHT penuh) = dana MASUK, sama kayak sell.
+      } else if (t.fromGoalId || (t.assetId && (t.assetDir === "sell" || t.assetDir === "redeem"))) {
         bal[t.accountId] = (bal[t.accountId] || 0) + amt;
       } else if (t.toGoalId || (t.assetId && t.assetDir === "buy")) {
         bal[t.accountId] = (bal[t.accountId] || 0) - amt;

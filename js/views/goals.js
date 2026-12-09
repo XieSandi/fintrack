@@ -1,8 +1,8 @@
-import { state, activeAccounts, goalSavedIDR, goalLinkedAssetsValueIDR, goalProgressIDR, assetValueIDR, effectiveRate } from "../store.js";
+import { state, goalSavedIDR, goalLinkedAssetsValueIDR, goalProgressIDR, assetValueIDR, effectiveRate } from "../store.js";
 import { add, patch, remove, saveOrder } from "../db.js";
 import {
   fmtIDR, fmtNum, fmtMoney, escapeHtml, toast, openSheet, closeSheet, sheetHead,
-  parseAmount, attachThousands, confirmDialog, monthLabel, todayStr, monthOf,
+  parseAmount, attachThousands, attachMoneyInput, parseMoney, fmtMoneyInput, confirmDialog, monthLabel, todayStr, monthOf,
   nowTimeStr, DEFAULT_TX_TIME, makeSortable,
 } from "../utils.js";
 
@@ -170,7 +170,8 @@ export function openGoalSheet(existing) {
 // Topup = transfer keluar dari akun ke goal (bukan expense). existingTx dipakai
 // buat edit topup yang udah ada (dibuka dari klik item di History/Transaksi terakhir).
 export function openTopupSheet(goal, existingTx = null) {
-  const accounts = activeAccounts();
+  // Akun arsip milik transaksi yang lagi diedit tetap masuk dropdown (lihat openTxSheet()).
+  const accounts = state.accounts.filter((a) => !a.isArchived || a.id === existingTx?.accountId);
   if (accounts.length === 0) {
     toast("Buat akun dulu di Settings ⚙️");
     location.hash = "#/settings";
@@ -184,10 +185,10 @@ export function openTopupSheet(goal, existingTx = null) {
   const el = openSheet(`
     ${sheetHead(existingTx ? "Edit Topup" : `Topup: ${escapeHtml(goal.name)}`)}
     <input id="tp-amount" class="amount-input" inputmode="numeric" placeholder="0"
-      value="${t.amount ? fmtNum(t.amount) : ""}" autocomplete="off" />
+      value="${fmtMoneyInput(t.amount, state.accounts.find((a) => a.id === t.accountId)?.currency)}" autocomplete="off" />
     <label>Dari Akun</label>
     <select id="tp-account">
-      ${accounts.map((a) => `<option value="${a.id}" ${a.id === t.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})</option>`).join("")}
+      ${accounts.map((a) => `<option value="${a.id}" ${a.id === t.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})${a.isArchived ? " · arsip" : ""}</option>`).join("")}
     </select>
     <div class="row">
       <div><label>Tanggal</label><input id="tp-date" type="date" value="${t.date || todayStr()}" /></div>
@@ -201,12 +202,15 @@ export function openTopupSheet(goal, existingTx = null) {
     </div>
   `);
   const amountInput = el.querySelector("#tp-amount");
-  attachThousands(amountInput);
+  const tpAcct = el.querySelector("#tp-account");
+  const tpCur = () => state.accounts.find((a) => a.id === tpAcct.value)?.currency;
+  const tpMoney = attachMoneyInput(amountInput, tpCur);
+  tpAcct.addEventListener("change", () => tpMoney.sync());
   if (!existingTx) setTimeout(() => amountInput.focus(), 250);
   el.querySelector("[data-close]").onclick = closeSheet;
 
   el.querySelector("#tp-save").onclick = async () => {
-    const amount = parseAmount(amountInput.value);
+    const amount = parseMoney(amountInput.value, tpCur());
     const date = el.querySelector("#tp-date").value;
     const time = el.querySelector("#tp-time").value || DEFAULT_TX_TIME;
     const accountId = el.querySelector("#tp-account").value;
@@ -240,7 +244,8 @@ export function openTopupSheet(goal, existingTx = null) {
 // accountId di transaksi ini = akun TUJUAN (di-kredit) — beda peran dari topup, tapi
 // field-nya sama biar accountBalances() & filter akun di History tetap kerja generik.
 export function openWithdrawSheet(goal, existingTx = null) {
-  const accounts = activeAccounts();
+  // Akun arsip milik transaksi yang lagi diedit tetap masuk dropdown (lihat openTxSheet()).
+  const accounts = state.accounts.filter((a) => !a.isArchived || a.id === existingTx?.accountId);
   if (accounts.length === 0) {
     toast("Buat akun dulu di Settings ⚙️");
     location.hash = "#/settings";
@@ -262,11 +267,11 @@ export function openWithdrawSheet(goal, existingTx = null) {
   const el = openSheet(`
     ${sheetHead(existingTx ? "Edit Pencairan" : `Cairkan: ${escapeHtml(goal.name)}`)}
     <input id="wd-amount" class="amount-input" inputmode="numeric" placeholder="0"
-      value="${t.amount ? fmtNum(t.amount) : ""}" autocomplete="off" />
+      value="${fmtMoneyInput(t.amount, state.accounts.find((a) => a.id === t.accountId)?.currency)}" autocomplete="off" />
     <div id="wd-max" class="sub" style="margin-top:4px"></div>
     <label>Ke Akun</label>
     <select id="wd-account">
-      ${accounts.map((a) => `<option value="${a.id}" ${a.id === t.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})</option>`).join("")}
+      ${accounts.map((a) => `<option value="${a.id}" ${a.id === t.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})${a.isArchived ? " · arsip" : ""}</option>`).join("")}
     </select>
     <div class="row">
       <div><label>Tanggal</label><input id="wd-date" type="date" value="${t.date || todayStr()}" /></div>
@@ -283,7 +288,10 @@ export function openWithdrawSheet(goal, existingTx = null) {
   const amountInput = el.querySelector("#wd-amount");
   const acctSelect = el.querySelector("#wd-account");
   const maxHint = el.querySelector("#wd-max");
-  attachThousands(amountInput);
+  const wdCur = () => state.accounts.find((a) => a.id === acctSelect.value)?.currency;
+  const wdMoney = attachMoneyInput(amountInput, wdCur);
+  // Maks yang bisa dicairkan, dibulatin sesuai currency akun (USD 2 desimal, ke bawah biar ga lewat).
+  const maxRounded = () => Math.max(0, wdCur() === "USD" ? Math.floor(maxInCurrency() * 100) / 100 : Math.round(maxInCurrency()));
 
   const maxInCurrency = () => {
     const acct = state.accounts.find((a) => a.id === acctSelect.value);
@@ -291,27 +299,28 @@ export function openWithdrawSheet(goal, existingTx = null) {
   };
   const updateMaxHint = () => {
     const acct = state.accounts.find((a) => a.id === acctSelect.value);
-    maxHint.innerHTML = `Maks bisa dicairkan: ${fmtMoney(Math.max(0, Math.round(maxInCurrency())), acct?.currency)}`;
+    maxHint.innerHTML = `Maks bisa dicairkan: ${fmtMoney(maxRounded(), acct?.currency)}`;
   };
   acctSelect.onchange = () => {
+    wdMoney.sync();
     updateMaxHint();
-    if (!existingTx) amountInput.value = fmtNum(Math.max(0, Math.round(maxInCurrency())));
+    if (!existingTx) amountInput.value = fmtMoneyInput(maxRounded(), wdCur());
   };
   updateMaxHint();
-  if (!existingTx) amountInput.value = fmtNum(Math.max(0, Math.round(maxInCurrency())));
+  if (!existingTx) amountInput.value = fmtMoneyInput(maxRounded(), wdCur());
   if (!existingTx) setTimeout(() => amountInput.focus(), 250);
 
   el.querySelector("[data-close]").onclick = closeSheet;
 
   el.querySelector("#wd-save").onclick = async () => {
-    const amount = parseAmount(amountInput.value);
+    const amount = parseMoney(amountInput.value, wdCur());
     const date = el.querySelector("#wd-date").value;
     const time = el.querySelector("#wd-time").value || DEFAULT_TX_TIME;
     const accountId = acctSelect.value;
     const note = el.querySelector("#wd-note").value.trim();
     if (!amount || amount <= 0) return toast("Isi nominal pencairan");
     if (!date) return toast("Tanggal belum diisi");
-    if (amount > maxInCurrency() + 0.5) return toast("Nominal ngelebihin saldo goal");
+    if (amount > maxInCurrency() + (wdCur() === "USD" ? 0.005 : 0.5)) return toast("Nominal ngelebihin saldo goal");
 
     const data = {
       type: "transfer", amount, date, time, month: monthOf(date),

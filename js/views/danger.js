@@ -52,8 +52,11 @@ export function render(root) {
     ? `${state.accounts.length} akun, ${state.categories.length} kategori, ${state.assets.length} asset, ${state.debts.length} hutang, ${state.goals.length} goal, ${state.recurring.length} recurring`
     : null;
 
-  const canDelete = online && (historyCount > 0 || includeMaster)
+  // Fungsi (bukan const doang): `confirmInput` berubah tiap ketikan TANPA render ulang view (lihat
+  // handler #dg-confirm di bawah), jadi syaratnya harus dihitung ulang pas dipakai.
+  const canDeleteNow = () => online && (historyCount > 0 || includeMaster)
     && ackChecked && confirmInput.trim() === required;
+  const canDelete = canDeleteNow();
 
   root.innerHTML = `
     <div class="card" style="border-color:#6a4444; background:#201a1a">
@@ -159,7 +162,13 @@ export function render(root) {
     c.onchange = () => { include = { ...include, [c.dataset.include]: c.checked }; confirmInput = ""; render(root); };
   });
   root.querySelector("#dg-ack")?.addEventListener("change", (e) => { ackChecked = e.target.checked; render(root); });
-  root.querySelector("#dg-confirm")?.addEventListener("input", (e) => { confirmInput = e.target.value; render(root); });
+  // SENGAJA ga render(root) di sini — nulis ulang innerHTML ngeganti elemen input-nya, fokus
+  // (dan keyboard di HP) hilang tiap satu karakter. Cukup update status tombol Hapus.
+  root.querySelector("#dg-confirm")?.addEventListener("input", (e) => {
+    confirmInput = e.target.value;
+    const btn = root.querySelector("#dg-delete");
+    if (btn) btn.disabled = !canDeleteNow();
+  });
 
   root.querySelector("#dg-backup-now")?.addEventListener("click", async () => {
     toast("Menyiapkan backup...");
@@ -177,7 +186,7 @@ export function render(root) {
   });
 
   root.querySelector("#dg-delete")?.addEventListener("click", async () => {
-    if (!canDelete) return;
+    if (!canDeleteNow()) return;
     const btn = root.querySelector("#dg-delete");
     btn.disabled = true;
     const progressCard = root.querySelector("#dg-progress");

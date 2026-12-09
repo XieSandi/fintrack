@@ -166,7 +166,7 @@ function openRecurringSheet(existing) {
     if (type !== "transfer" && !cats.find((c) => c.id === categoryId)) categoryId = cats[0]?.id || "";
     el.querySelector("#cat-grid").innerHTML = cats.map((c) => `
       <div class="cat-cell ${c.id === categoryId ? "active" : ""}" data-cat="${c.id}">
-        <span class="em">${c.icon || "📦"}</span><span>${escapeHtml(c.name)}</span>
+        <span class="em">${escapeHtml(c.icon || "📦")}</span><span>${escapeHtml(c.name)}</span>
       </div>`).join("");
     el.querySelectorAll("[data-cat]").forEach((cell) => {
       cell.onclick = () => { categoryId = cell.dataset.cat; renderCatGrid(); };

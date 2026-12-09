@@ -66,6 +66,43 @@ export const attachThousands = (input, { allowNegative = false } = {}) => {
   });
 };
 
+// Input nominal yang ngikut CURRENCY AKUN: IDR → format ribuan (perilaku attachThousands), USD →
+// desimal polos (maks 2 angka di belakang koma; koma/titik dua-duanya diterima). attachThousands
+// ngebuang semua non-digit, jadi di akun USD "12.50" kebaca 1.250 — helper ini gantinya buat input
+// yang akunnya bisa USD. `getCurrency()` dipanggil ulang tiap dibutuhin (akun di dropdown bisa
+// ganti); panggil `.sync()` abis akun berubah biar nilai yang udah diketik dikonversi formatnya.
+// Pasangan parse/format-nya: parseMoney() & fmtMoneyInput() — JANGAN parseAmount() buat input ini.
+export const parseMoney = (s, cur = "IDR") =>
+  (cur === "USD" ? parseFloat(String(s || "").replace(",", ".")) || 0 : parseAmount(s));
+export const fmtMoneyInput = (n, cur = "IDR") =>
+  (!n ? "" : cur === "USD" ? String(Math.round(n * 100) / 100) : fmtNum(n));
+export const attachMoneyInput = (input, getCurrency) => {
+  let cur = getCurrency() || "IDR";
+  const applyMode = () => { input.inputMode = cur === "USD" ? "decimal" : "numeric"; };
+  applyMode();
+  input.addEventListener("input", () => {
+    if (cur === "USD") {
+      let v = input.value.replace(",", ".").replace(/[^\d.]/g, "");
+      const i = v.indexOf(".");
+      if (i !== -1) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, "").slice(0, 2);
+      input.value = v;
+    } else {
+      const raw = input.value.replace(/[^\d]/g, "");
+      input.value = raw ? Number(raw).toLocaleString("id-ID") : "";
+    }
+  });
+  return {
+    sync: () => {
+      const next = getCurrency() || "IDR";
+      if (next === cur) return;
+      const n = parseMoney(input.value, cur);
+      cur = next;
+      applyMode();
+      input.value = fmtMoneyInput(cur === "USD" ? n : Math.round(n), cur);
+    },
+  };
+};
+
 // ---------- Dates ----------
 // Format Date object -> "YYYY-MM-DD" pakai komponen LOCAL device (getFullYear/getMonth/getDate),
 // BUKAN toISOString() (itu UTC -- di WIB antara jam 00:00-07:00 bisa mundur satu hari kalender).

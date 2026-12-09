@@ -437,6 +437,9 @@ function renderAssets(root, group = "invest") {
   // Piutang (receivable) ga masuk tab ini — punya tab sendiri (renderReceivables).
   // `redeemed` = bond udah cair / capex udah dijual / jht udah dicairkan penuh → keluar dari list aktif.
   const all = state.assets.filter((a) => a.redeemed !== true && inGroup(a));
+  // Yang udah dicairkan/dijual (nilai 0) tetap bisa dibuka lewat section "✅ Selesai" di bawah —
+  // satu-satunya jalan ke Edit Asset buat ngehapusnya (pola sama Arsip di tab Debt & Claim).
+  const done = state.assets.filter((a) => a.redeemed === true && inGroup(a));
   const typesPresent = [...new Set(all.map((a) => a.type))];
   // Filter tipe yang ga ada di grup ini (sisa dari tab lain) dianggap "semua".
   const groupFilter = typesPresent.includes(assetFilter) ? assetFilter : "";
@@ -467,6 +470,7 @@ function renderAssets(root, group = "invest") {
         ${all.length === 0 ? `<div class="empty">${group === "fa" ? "Belum ada fixed asset (CAPEX / JHT)." : "Belum ada investasi."}</div>` : ""}
         ${all.length > 0 && rows.length === 0 ? `<div class="empty">Ga ada asset di tipe ini.</div>` : ""}
       </div>
+      ${done.length > 0 ? `<div class="group-head" style="margin-top:14px"><span>✅ Selesai (${done.length})</span></div><div id="asset-done"></div>` : ""}
     </div>
     <button id="btn-add-asset" class="btn btn-primary btn-block">＋ Tambah Asset</button>
   `;
@@ -513,6 +517,20 @@ function renderAssets(root, group = "invest") {
       list.appendChild(head);
     }
     g.items.forEach((a) => list.appendChild(assetRow(a)));
+  });
+
+  const doneList = root.querySelector("#asset-done");
+  done.forEach((a) => {
+    const div = document.createElement("div");
+    div.className = "asset-item";
+    div.innerHTML = `
+      <div>
+        <div class="asset-sym" style="font-size:13px; color:var(--muted2)">${escapeHtml(a.name || a.symbol)}</div>
+        <div class="asset-meta">${a.type === "bond" ? "pokok udah dicairkan" : a.type === "capex" ? "udah dijual" : "udah dicairkan"}</div>
+      </div>
+      <div class="asset-right"><span class="sub">›</span></div>`;
+    div.onclick = () => openAssetSheet(a, root);
+    doneList.appendChild(div);
   });
 
   // Default tipe di form ngikut grup tab (FA → capex) kalau filter ga nunjuk tipe spesifik.
@@ -1172,6 +1190,24 @@ export function openAssetSellSheet(asset, existingTx = null, opts = {}) {
   openAssetTradeSheet(asset, "sell", existingTx, opts);
 }
 
+// Akun buat beli/jual asset DIBATASI yang se-currency sama asset-nya: `amount` transaksi dihitung
+// dalam currency asset dan didebit/dikredit mentah ke akun (ga ada field kurs di sheet trade), jadi
+// akun beda currency bakal kepotong angka yang salah (saham USD dari akun IDR = "Rp 500", bukan
+// $500). Butuh lintas currency → Transfer dulu (FAB, ada field kurs) ke akun yang se-currency.
+// Return null (+ toast) kalau ga ada akun yang cocok.
+function tradeAccountsFor(asset) {
+  const cur = asset.currency || "IDR";
+  const accounts = activeAccounts().filter((a) => (a.currency || "IDR") === cur);
+  if (accounts.length > 0) return accounts;
+  if (activeAccounts().length === 0) {
+    toast("Buat akun dulu di Settings ⚙️");
+    location.hash = "#/settings";
+  } else {
+    toast(`Belum ada akun ${cur} — bikin akun ${cur} & transfer dulu ke sana`, 3500);
+  }
+  return null;
+}
+
 function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
   const isBuy = dir === "buy";
 
@@ -1201,12 +1237,8 @@ function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
     return;
   }
 
-  const accounts = activeAccounts();
-  if (accounts.length === 0) {
-    toast("Buat akun dulu di Settings ⚙️");
-    location.hash = "#/settings";
-    return;
-  }
+  const accounts = tradeAccountsFor(asset);
+  if (!accounts) return;
   const curQty = Number(asset.quantity) || 0;
   const curAvg = Number(asset.avgBuyPrice) || 0;
   const qtyLabel = asset.type === "stock_id" ? "Jumlah (lot)" : "Jumlah";
@@ -1390,12 +1422,8 @@ function openQtylessTradeSheet(asset, dir, existingTx, opts = {}) {
     return;
   }
 
-  const accounts = activeAccounts();
-  if (accounts.length === 0) {
-    toast("Buat akun dulu di Settings ⚙️");
-    location.hash = "#/settings";
-    return;
-  }
+  const accounts = tradeAccountsFor(asset);
+  if (!accounts) return;
   const curValue = Number(asset.manualPrice) || 0;
   const curCost = Number(asset.avgBuyPrice) || 0;
 
@@ -1985,7 +2013,7 @@ function openNewDebtSheet() {
         <label>Kartu Kredit (dibebankan ke)</label>
         <select id="nd-credit-account">${creditAccounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${a.currency})</option>`).join("")}</select>
         <label>Kategori pembelian</label>
-        <select id="nd-cat">${cats.map((c) => `<option value="${c.id}" ${c.id === defaultCat ? "selected" : ""}>${c.icon || "📦"} ${escapeHtml(c.name)}</option>`).join("")}</select>
+        <select id="nd-cat">${cats.map((c) => `<option value="${c.id}" ${c.id === defaultCat ? "selected" : ""}>${escapeHtml(c.icon || "📦")} ${escapeHtml(c.name)}</option>`).join("")}</select>
       </div>
       <div class="row">
         <div><label>Tanggal</label><input id="nd-date" type="date" value="${todayStr()}" /></div>
@@ -2027,12 +2055,16 @@ function openNewDebtSheet() {
     const linkUrl = withTx ? normalizeLink(el.querySelector("#nd-link").value) : null;
     if (withTx && !date) return toast("Tanggal belum diisi");
     if (linkUrl === false) return toast("Link ga valid (harus http/https)");
+    // Semua nilai form WAJIB dibaca SEBELUM closeSheet() — closeSheet() ngosongin innerHTML sheet,
+    // abis itu el.querySelector() balik null.
+    const monthlyInstalment = parseAmount(el.querySelector("#nd-inst").value);
+    const dueDay = parseInt(el.querySelector("#nd-due").value) || null;
+    const remainingMonths = parseInt(el.querySelector("#nd-months").value) || null;
+    const purchaseCategoryId = el.querySelector("#nd-cat")?.value || null;
     closeSheet();
     const debtRef = await add("debts", {
       name, totalOutstanding: amount,
-      monthlyInstalment: parseAmount(el.querySelector("#nd-inst").value),
-      dueDay: parseInt(el.querySelector("#nd-due").value) || null,
-      remainingMonths: parseInt(el.querySelector("#nd-months").value) || null,
+      monthlyInstalment, dueDay, remainingMonths,
       isArchived: false,
       // Cicilan kartu kredit: link ke akun CC (additive, null buat jenis lain).
       creditAccountId: kind === "credit" ? accountId : null,
@@ -2054,7 +2086,7 @@ function openNewDebtSheet() {
       const usedAfter = Math.max(0, -((bal[accountId] || 0) - amount));
       const txRef = await add("transactions", {
         type: "expense", amount, date, time, month: monthOf(date),
-        accountId, toAccountId: null, categoryId: el.querySelector("#nd-cat").value || null,
+        accountId, toAccountId: null, categoryId: purchaseCategoryId,
         debtId: debtRef.id, debtDir: "purchase", linkUrl,
         note: note || name,
       });
@@ -2150,7 +2182,7 @@ function openDebtPaySheet(d) {
     <label>Dari Akun</label>
     <select id="dp-account">${accounts.map((a) => `<option value="${a.id}" ${a.id === last.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})</option>`).join("")}</select>
     ${viaCredit ? "" : `<label>Kategori</label>
-    <select id="dp-cat">${cats.map((c) => `<option value="${c.id}" ${c.id === defaultCat ? "selected" : ""}>${c.icon || "📦"} ${escapeHtml(c.name)}</option>`).join("")}</select>`}
+    <select id="dp-cat">${cats.map((c) => `<option value="${c.id}" ${c.id === defaultCat ? "selected" : ""}>${escapeHtml(c.icon || "📦")} ${escapeHtml(c.name)}</option>`).join("")}</select>`}
     <div class="row">
       <div><label>Tanggal</label><input id="dp-date" type="date" value="${todayStr()}" /></div>
       <div><label>Jam</label><input id="dp-time" type="time" value="${nowTimeStr()}" /></div>
@@ -2205,7 +2237,7 @@ export function openDebtCcTxSheet(debt, tx) {
       <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Nominal</span><span>${fmtMoney(tx.amount, acct?.currency)}</span></div>
       <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">${isPurchase ? "Kartu" : "Dari Akun"}</span><span>${escapeHtml(acct?.name || "?")}</span></div>
       ${toAcct ? `<div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Ke Kartu</span><span>${escapeHtml(toAcct.name)}</span></div>` : ""}
-      ${cat ? `<div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Kategori</span><span>${cat.icon || ""} ${escapeHtml(cat.name)}</span></div>` : ""}
+      ${cat ? `<div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Kategori</span><span>${escapeHtml(cat.icon || "")} ${escapeHtml(cat.name)}</span></div>` : ""}
       <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Tanggal</span><span>${tx.date}${tx.time ? ` ${tx.time}` : ""}</span></div>
       ${tx.note ? `<div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Catatan</span><span>${escapeHtml(tx.note)}</span></div>` : ""}
     </div>

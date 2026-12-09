@@ -2,7 +2,7 @@ import { state, accountBalances, activeAccounts, isCreditAccount, creditUsed, cr
 import { add, patch, remove, upsertSnapshot, saveOrder } from "../db.js";
 import {
   fmtNum, fmtMoney, blurNum, escapeHtml, toast, openSheet, closeSheet, sheetHead, confirmDialog,
-  attachThousands, parseAmount, todayStr, monthOf, nowTimeStr, DEFAULT_TX_TIME, copyText, makeSortable,
+  attachThousands, attachMoneyInput, parseMoney, fmtMoneyInput, parseAmount, todayStr, monthOf, nowTimeStr, DEFAULT_TX_TIME, copyText, makeSortable,
   currentMonth, fmtMoneyPlain,
 } from "../utils.js";
 
@@ -196,6 +196,9 @@ export function openAcctSheet(existing) {
     el.querySelector("#ac-delete").onclick = async () => {
       const used = state.transactions.some((t) => t.accountId === existing.id || t.toAccountId === existing.id);
       if (used) return toast("Akun punya transaksi — arsipkan aja, jangan dihapus");
+      if (state.recurring.some((r) => r.accountId === existing.id || r.toAccountId === existing.id)) return toast("Akun dipakai recurring — ganti dulu di sana");
+      if (state.debts.some((d) => d.creditAccountId === existing.id)) return toast("Akun masih di-link ke cicilan kartu");
+      if (state.assets.some((a) => a.couponAccountId === existing.id || a.maturityAccountId === existing.id)) return toast("Akun dipakai bond (kupon/jatuh tempo) — ganti dulu di sana");
       if (!confirmDialog("Hapus akun ini?")) return;
       closeSheet();
       await remove("accounts", existing.id);
@@ -335,7 +338,7 @@ function openPayCreditSheet(ccAccount) {
   const el = openSheet(`
     ${sheetHead(`Bayar Tagihan: ${escapeHtml(ccAccount.name)}`)}
     <input id="pc-amount" class="amount-input" inputmode="numeric" placeholder="0"
-      value="${used > 0 ? fmtNum(used) : ""}" autocomplete="off" />
+      value="${used > 0 ? fmtMoneyInput(used, ccAccount.currency) : ""}" autocomplete="off" />
     <div class="sub" style="margin-top:4px">Tagihan terpakai sekarang: <b>${fmtMoney(used, ccAccount.currency)}</b></div>
     ${ccDebts.length > 0 ? `
     <label style="margin-top:12px">Cicilan ikut terbayar</label>
@@ -347,7 +350,7 @@ function openPayCreditSheet(ccAccount) {
         <div style="display:flex; align-items:center; gap:8px" data-inst-row="${d.id}">
           <input type="checkbox" data-inst-check="${d.id}" style="width:auto" ${paid ? "" : "checked"} />
           <span style="flex:1; font-size:13px">${escapeHtml(d.name)}${paid ? ' <span class="badge badge-green">udah bulan ini</span>' : ""}<div class="sub" style="margin-top:0">sisa ${fmtMoney(d.totalOutstanding, ccAccount.currency)} · ${d.remainingMonths ?? "?"} bln</div></span>
-          <input data-inst-amount="${d.id}" inputmode="numeric" autocomplete="off" value="${inst > 0 ? fmtNum(inst) : ""}" style="width:120px; margin:0" />
+          <input data-inst-amount="${d.id}" inputmode="numeric" autocomplete="off" value="${inst > 0 ? fmtMoneyInput(inst, ccAccount.currency) : ""}" style="width:120px; margin:0" />
         </div>`;
       }).join("")}
     </div>
@@ -366,31 +369,33 @@ function openPayCreditSheet(ccAccount) {
   `);
 
   const amountInput = el.querySelector("#pc-amount");
-  attachThousands(amountInput);
+  // Sumber dibatasi se-currency sama kartunya, jadi format nominal cukup ngikut currency kartu.
+  const pcCur = () => ccAccount.currency;
+  attachMoneyInput(amountInput, pcCur);
   setTimeout(() => amountInput.focus(), 250);
   el.querySelector("[data-close]").onclick = closeSheet;
 
   // Cicilan yang dicentang + nominalnya (dibatasi outstanding masing-masing).
   const checkedInstalments = () => ccDebts
     .filter((d) => el.querySelector(`[data-inst-check="${d.id}"]`)?.checked)
-    .map((d) => ({ debt: d, amount: Math.min(parseAmount(el.querySelector(`[data-inst-amount="${d.id}"]`)?.value), Number(d.totalOutstanding) || 0) }))
+    .map((d) => ({ debt: d, amount: Math.min(parseMoney(el.querySelector(`[data-inst-amount="${d.id}"]`)?.value, pcCur()), Number(d.totalOutstanding) || 0) }))
     .filter((x) => x.amount > 0);
   const instHint = el.querySelector("#pc-inst-hint");
   const updateInstHint = () => {
     if (!instHint) return;
     const sumInst = checkedInstalments().reduce((s, x) => s + x.amount, 0);
-    const total = parseAmount(amountInput.value);
+    const total = parseMoney(amountInput.value, pcCur());
     instHint.innerHTML = sumInst > 0
       ? `cicilan ${blurNum(fmtMoneyPlain(sumInst, ccAccount.currency))} + tagihan lain ${blurNum(fmtMoneyPlain(Math.max(0, total - sumInst), ccAccount.currency))}${sumInst > total + 0.5 ? ' · <span style="color:var(--red)">melebihi nominal bayar</span>' : ""}`
       : "";
   };
-  el.querySelectorAll("[data-inst-amount]").forEach((inp) => { attachThousands(inp); inp.addEventListener("input", updateInstHint); });
+  el.querySelectorAll("[data-inst-amount]").forEach((inp) => { attachMoneyInput(inp, pcCur); inp.addEventListener("input", updateInstHint); });
   el.querySelectorAll("[data-inst-check]").forEach((c) => c.addEventListener("change", updateInstHint));
   amountInput.addEventListener("input", updateInstHint);
   updateInstHint();
 
   el.querySelector("#pc-save").onclick = async () => {
-    const amount = parseAmount(amountInput.value);
+    const amount = parseMoney(amountInput.value, pcCur());
     const accountId = el.querySelector("#pc-account").value;
     const date = el.querySelector("#pc-date").value;
     const time = el.querySelector("#pc-time").value || DEFAULT_TX_TIME;

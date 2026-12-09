@@ -12,6 +12,7 @@ import * as calc from "./calc.js";
 export const state = {
   uid: null,
   ready: false,          // semua listener pertama sudah emit
+  loadError: null,       // pesan error listener (permission/jaringan) — app.js nampilin, bukan nyangkut "Memuat data..."
   month: currentMonth(), // bulan aktif untuk view Transaksi & Budget
   accounts: [],
   categories: [],
@@ -37,8 +38,17 @@ export function startListeners(uid) {
   stopListeners();
   state.uid = uid;
   state.ready = false;
+  state.loadError = null;
+  pending.clear();
 
   const col = (name) => collection(db, "users", uid, name);
+  // Listener gagal (rules/permission, dll): `ready` SENGAJA tetap false — data yang kebaca cuma
+  // sebagian, jangan sampai snapshot/kalkulasi jalan di atasnya. Cukup surface error-nya ke UI.
+  const onListenerError = (key, err) => {
+    console.error(`[listener:${key}]`, err);
+    state.loadError = err?.code || err?.message || "unknown";
+    emit();
+  };
   const track = (key, q, mapFn) => {
     pending.add(key);
     const unsub = onSnapshot(q, (snap) => {
@@ -47,7 +57,7 @@ export function startListeners(uid) {
       pending.delete(key);
       if (pending.size === 0) state.ready = true;
       emit();
-    }, (err) => console.error(`[listener:${key}]`, err));
+    }, (err) => onListenerError(key, err));
     unsubs.push(unsub);
   };
 
@@ -75,7 +85,7 @@ export function startListeners(uid) {
     pending.delete("settings");
     if (pending.size === 0) state.ready = true;
     emit();
-  });
+  }, (err) => onListenerError("settings", err));
   unsubs.push(unsubSet);
 }
 

@@ -6,7 +6,7 @@ import { state, on, startListeners, stopListeners, setMonth } from "./store.js";
 import { seedIfNeeded, upsertSnapshot, ensurePresetCategories } from "./db.js";
 import { refreshKurs, loadCachedKurs } from "./kurs.js";
 import { autoRefreshIfDue } from "./prices.js";
-import { monthLabel, addMonths, currentMonth, closeSheet, toast, isBlurred, applyBlurred } from "./utils.js";
+import { monthLabel, addMonths, currentMonth, closeSheet, toast, isBlurred, applyBlurred, escapeHtml } from "./utils.js";
 import { openTxSheet } from "./tx-sheet.js";
 import { checkMonthlyRitual } from "./recurring-sheet.js";
 
@@ -51,6 +51,7 @@ function routeFromHash() {
 }
 
 function renderRoute() {
+  renderDeferred = false;
   currentRoute = routeFromHash();
   const cfg = ROUTES[currentRoute];
   $("#header-title").textContent = cfg.title;
@@ -66,7 +67,7 @@ function renderRoute() {
   });
 
   if (!state.ready) {
-    $("#view").innerHTML = `<div class="empty">Memuat data...</div>`;
+    $("#view").innerHTML = `<div class="empty">${state.loadError ? `Gagal memuat data (${escapeHtml(state.loadError)})` : "Memuat data..."}</div>`;
     return;
   }
   cfg.view.render($("#view"));
@@ -74,8 +75,34 @@ function renderRoute() {
 
 window.addEventListener("hashchange", () => { closeSheet(); renderRoute(); });
 
-// Re-render saat data berubah (dari listener Firestore)
-on(() => renderRoute());
+// Re-render saat data berubah (dari listener Firestore).
+// Setting & Zona Bahaya punya input teks LANGSUNG di halaman (bukan di sheet): render ulang di
+// tengah ngetik ngeganti elemennya → ketikan kehapus / fokus hilang. Jadi selama ada input teks
+// yang fokus di dua route itu, render-nya ditunda; dijalanin pas data berubah lagi tanpa fokus,
+// pindah route, atau abis tombol di halaman itu ditekan (handler-nya udah baca nilai form duluan).
+// SENGAJA cuma dua route ini — view lain (mis. rate proyeksi di Wealth) justru ngandelin render
+// ulang langsung abis input-nya berubah.
+const FOCUS_GUARD_ROUTES = ["settings", "danger"];
+let renderDeferred = false;
+let guardBypassUntil = 0; // abis tombol di halaman ditekan, guard dimatiin sebentar (lihat bawah)
+const typingInView = () => {
+  const a = document.activeElement;
+  if (!a || !$("#view").contains(a)) return false;
+  if (a.tagName === "TEXTAREA") return true;
+  return a.tagName === "INPUT" && !["checkbox", "radio", "file", "button", "submit"].includes(a.type);
+};
+on(() => {
+  if (state.ready && Date.now() > guardBypassUntil && FOCUS_GUARD_ROUTES.includes(routeFromHash()) && typingInView()) { renderDeferred = true; return; }
+  renderRoute();
+});
+$("#view").addEventListener("click", (e) => {
+  if (!e.target.closest("button")) return;
+  // Tombol ditekan = user udah selesai ngetik: render yang ketunda dijalanin, dan hasil tulis dari
+  // tombol itu sendiri (emit-nya bisa telat, mis. nunggu server) tetap langsung ke-render walau
+  // input-nya masih fokus (di iOS tap tombol ga nge-blur input).
+  guardBypassUntil = Date.now() + 4000;
+  setTimeout(() => { if (renderDeferred) renderRoute(); }, 250);
+});
 
 // ================= Month picker =================
 $("#month-btn").onclick = () => {

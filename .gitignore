@@ -8,3 +8,5 @@ export_*.md
 export_*.json
 # Konteks personal owner (gaji/bank/portfolio) — repo ini PUBLIC, jangan pernah commit.
 CLAUDE.local.md
+# macOS
+.DS_Store

@@ -1,6 +1,6 @@
 // FinTrack Service Worker — offline app shell
 // Naikin CACHE_VERSION setiap deploy perubahan file, biar user dapet versi baru.
-const CACHE_VERSION = "fintrack-v88";
+const CACHE_VERSION = "fintrack-v90";
 const RUNTIME_CACHE = "fintrack-runtime-v2";
 
 const PRECACHE = [
@@ -67,7 +67,7 @@ self.addEventListener("fetch", (e) => {
   if (
     url.hostname.includes("googleapis.com") ||
     url.hostname.includes("firebaseapp.com") ||
-    url.hostname.includes("frankfurter.app") ||
+    url.hostname.includes("frankfurter.dev") ||
     url.hostname.includes("google.com")
   ) return;
 

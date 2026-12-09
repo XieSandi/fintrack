@@ -38,7 +38,7 @@ Vanilla JS, zero build, Firebase Firestore (offline-first), hosted di GitHub Pag
 - 🔁 Recurring/rutin bulanan (termasuk DCA beli asset) dengan konfirmasi "Awal Bulan"
 - 👁️ Blur mode — mask semua angka finansial jadi asterisk **panjang tetap**, jadi ordo angkanya
   ga ketebak dari jumlah bintang atau lebar teksnya (buat dipakai di tempat umum)
-- 💵 Kurs USD/IDR auto (frankfurter.app) dengan override manual
+- 💵 Kurs USD/IDR auto (frankfurter.dev) dengan override manual
 - ⚡ Auto price asset: saham IDX (TradingView, tanpa key), saham/ETF US (Finnhub), crypto (CoinGecko, tanpa key) — tombol 🔄 di tab Assets + auto-refresh 1x/hari saat app dibuka; per-asset bisa dikunci manual
 - ⚡ Offline-first: catat transaksi tanpa internet, auto-sync saat online (Firestore persistence)
 - 📄 Export laporan .md siap paste ke AI, plus backup/restore JSON (Replace All / Merge)

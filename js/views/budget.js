@@ -60,7 +60,7 @@ export function render(root) {
       div.style.cursor = "pointer";
       div.innerHTML = `
         <div class="budget-top">
-          <span class="budget-name">${cat?.icon || "📦"} ${escapeHtml(cat?.name || "?")}</span>
+          <span class="budget-name">${escapeHtml(cat?.icon || "📦")} ${escapeHtml(cat?.name || "?")}</span>
           <span class="budget-nums">${fmtIDR(used)} / ${fmtIDR(b.amount)}
             <span style="color:${pct >= 100 ? "var(--red)" : pct >= 90 ? "var(--yellow)" : "var(--muted2)"}">(${pct.toFixed(0)}%)</span>
           </span>
@@ -186,7 +186,7 @@ function renderCategoryChart(root, month) {
     row.style.cssText = "display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--border); font-size:12px";
     row.innerHTML = `
       <span style="width:10px;height:10px;border-radius:50%;background:${s.color};flex-shrink:0"></span>
-      <span style="flex:1; color:var(--muted2)">${s.cat?.icon || "📦"} ${escapeHtml(s.cat?.name || "?")}</span>
+      <span style="flex:1; color:var(--muted2)">${escapeHtml(s.cat?.icon || "📦")} ${escapeHtml(s.cat?.name || "?")}</span>
       <span style="color:var(--muted2); min-width:32px; text-align:right">${pct}%</span>
       <span style="font-weight:700; min-width:90px; text-align:right">${fmtIDR(s.amount)}</span>
       <span style="min-width:38px; text-align:right; font-size:11px">${deltaHtml}</span>`;
@@ -226,7 +226,7 @@ function openBudgetSheet(month, existing) {
     <select id="b-cat" ${existing ? "disabled" : ""}>
       ${existing && options.length === 0
         ? `<option value="${existing.categoryId}">⚠️ Kategori terhapus</option>`
-        : options.map((c) => `<option value="${c.id}">${c.icon || ""} ${escapeHtml(c.name)}</option>`).join("")}
+        : options.map((c) => `<option value="${c.id}">${escapeHtml(c.icon || "")} ${escapeHtml(c.name)}</option>`).join("")}
     </select>
     <label>Budget / bulan (Rp)</label>
     <input id="b-amount" inputmode="numeric" placeholder="0" value="${existing ? fmtNum(existing.amount) : ""}" />

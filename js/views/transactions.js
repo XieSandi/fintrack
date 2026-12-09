@@ -24,7 +24,7 @@ export function render(root) {
       </select>
       <select id="f-category">
         <option value="">Semua kategori</option>
-        ${cats.map((c) => `<option value="${c.id}">${c.icon || ""} ${escapeHtml(c.name)}</option>`).join("")}
+        ${cats.map((c) => `<option value="${c.id}">${escapeHtml(c.icon || "")} ${escapeHtml(c.name)}</option>`).join("")}
       </select>
     </div>
     <div class="filterbar">

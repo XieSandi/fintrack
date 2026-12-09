@@ -249,6 +249,7 @@ canvas { max-width: 100%; }
 .amount-input:focus { border-bottom-color: var(--green); }
 .type-toggle { display: flex; gap: 6px; margin: 12px 0 4px; }
 .type-toggle button { flex: 1; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--card2); color: var(--muted2); font-size: 13px; font-weight: 700; }
+.type-toggle button.active { background: var(--blue-dim); border-color: var(--blue-edge); color: var(--blue); }
 .type-toggle button.active.t-expense { background: var(--red-dim); border-color: var(--red-edge); color: var(--red); }
 .type-toggle button.active.t-income { background: var(--green-dim); border-color: var(--green-edge); color: var(--green); }
 .type-toggle button.active.t-transfer { background: var(--blue-dim); border-color: var(--blue-edge); color: var(--blue); }

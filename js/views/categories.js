@@ -22,7 +22,7 @@ export function render(root) {
     cats.forEach((c) => {
       const div = document.createElement("div");
       div.className = "list-item";
-      div.innerHTML = `<span>${c.icon || "📦"}</span><div style="flex:1;font-size:13px">${escapeHtml(c.name)}</div><span style="color:var(--muted)">›</span>`;
+      div.innerHTML = `<span>${escapeHtml(c.icon || "📦")}</span><div style="flex:1;font-size:13px">${escapeHtml(c.name)}</div><span style="color:var(--muted)">›</span>`;
       div.onclick = () => openCatSheet(c);
       list.appendChild(div);
     });
@@ -36,7 +36,7 @@ function openCatSheet(existing) {
   const el = openSheet(`
     ${sheetHead(existing ? "Edit Kategori" : "Tambah Kategori")}
     <div class="row">
-      <div style="flex:0 0 80px"><label>Emoji</label><input id="c-icon" maxlength="4" placeholder="🍜" value="${c.icon || ""}" /></div>
+      <div style="flex:0 0 80px"><label>Emoji</label><input id="c-icon" maxlength="4" placeholder="🍜" value="${escapeHtml(c.icon || "")}" /></div>
       <div><label>Nama</label><input id="c-name" placeholder="cth: Kopi" value="${escapeHtml(c.name)}" /></div>
     </div>
     <label>Tipe</label>
@@ -68,6 +68,8 @@ function openCatSheet(existing) {
     el.querySelector("#c-delete").onclick = async () => {
       const used = state.transactions.some((t) => t.categoryId === existing.id);
       if (used) return toast("Kategori dipakai transaksi — ga bisa dihapus");
+      if (state.budgets.some((b) => b.categoryId === existing.id)) return toast("Kategori masih punya budget — hapus budget-nya dulu");
+      if (state.recurring.some((r) => r.categoryId === existing.id)) return toast("Kategori dipakai recurring — ganti dulu di sana");
       if (!confirmDialog("Hapus kategori ini?")) return;
       closeSheet();
       await remove("categories", existing.id);

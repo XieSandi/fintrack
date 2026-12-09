@@ -1,4 +1,4 @@
-// Kurs USD → IDR otomatis via frankfurter.app (gratis, no key, CORS-friendly).
+// Kurs USD → IDR otomatis via frankfurter.dev (gratis, no key, CORS-friendly).
 // Cache di localStorage; offline → pakai cache terakhir; bisa override manual di Settings.
 import { setKurs } from "./store.js";
 
@@ -15,7 +15,7 @@ export function loadCachedKurs() {
 export async function refreshKurs() {
   if (!navigator.onLine) return loadCachedKurs();
   try {
-    const res = await fetch("https://api.frankfurter.app/latest?from=USD&to=IDR", { cache: "no-store" });
+    const res = await fetch("https://api.frankfurter.dev/v1/latest?from=USD&to=IDR", { cache: "no-store" });
     if (!res.ok) throw new Error(res.status);
     const j = await res.json();
     const k = { rate: j.rates.IDR, date: j.date, source: "frankfurter" };

@@ -213,7 +213,7 @@ export function render(root) {
         const div = document.createElement("div");
         div.className = "budget-mini";
         div.innerHTML = `
-          <div class="bm-name">${cat?.icon || "📦"} ${escapeHtml(cat?.name || "?")}</div>
+          <div class="bm-name">${escapeHtml(cat?.icon || "📦")} ${escapeHtml(cat?.name || "?")}</div>
           <div class="progress"><div class="${cls}" style="width:${Math.min(pct, 100)}%"></div></div>
           <div class="bm-nums">${fmtIDR(used)} / ${fmtIDR(b.amount)}
             <span style="color:${pct >= 100 ? "var(--red)" : pct >= 90 ? "var(--yellow)" : "var(--muted)"}">· ${pct.toFixed(0)}%</span>
@@ -321,7 +321,7 @@ export function txRow(t) {
   const amtClass = isRecv ? (isSell ? "income" : "expense") : isBorrow ? "income" : t.type;
   const sign = amtClass === "expense" ? "−" : amtClass === "income" ? "+" : "⇄";
   div.innerHTML = `
-    <div class="tx-ic">${asset ? (isRedeem ? "🏁" : isRecv ? "🤝" : "📈") : goal ? "🎯" : isBorrow ? "🏦" : t.type === "transfer" ? "🔁" : (cat?.icon || "📦")}</div>
+    <div class="tx-ic">${asset ? (isRedeem ? "🏁" : isRecv ? "🤝" : "📈") : goal ? "🎯" : isBorrow ? "🏦" : t.type === "transfer" ? "🔁" : escapeHtml(cat?.icon || "📦")}</div>
     <div class="tx-main">
       <div class="tx-cat">${isBorrow
         ? `Pinjaman masuk: ${escapeHtml(borrowDebt?.name || "?")}`

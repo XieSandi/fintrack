@@ -50,7 +50,7 @@ js/calc.js            kalkulasi MURNI — ga import Firebase, ga baca wall-clock
 js/db.js              repository: CRUD generik + hook efek debt/asset/attachment, seeding, snapshot
                        bulanan, backup/restore, bulkDelete, deleteAssetKeepHistory, attachments
 js/prices.js          auto price: TradingView (IDX, tanpa key), Finnhub (US), CoinGecko (crypto)
-js/kurs.js            kurs USD/IDR auto (frankfurter.app), cache localStorage
+js/kurs.js            kurs USD/IDR auto (frankfurter.dev), cache localStorage
 js/tx-sheet.js        sheet tambah/edit transaksi generik (quick-add)
 js/recurring-sheet.js sheet "Awal Bulan": konfirmasi post recurring + salin budget
 js/report-md.js       buildMonthlyReport(month) → laporan .md buat di-paste ke AI
@@ -238,7 +238,8 @@ priceSource, manualOnly, qtyless, ...field per tipe}`. Tipe: `stock_id` (qty LOT
   `assetDir:"redeem"` (tanpa assetQty/Price), sheet nge-patch `redeemed:true` sendiri, reversal
   di `applyAssetQtyEffect()` (balikin `redeemed:false`). `redeemed` → value/cost 0, doc TETAP
   ADA, difilter dari list/snapshot/report (filter `a.redeemed !== true` generik — dipakai juga
-  capex/jht yang udah dijual/dicairkan). Integrity punya cabang khusus arah `"redeem"` — arah
+  capex/jht yang udah dijual/dicairkan). Di tab Invest/FA mereka pindah ke section "✅ Selesai" di
+  bawah list (klik → Edit Asset, satu-satunya jalan buat ngehapusnya). Integrity punya cabang khusus arah `"redeem"` — arah
   baru = update integrity juga. Bond SENGAJA ga masuk recurring.
 - **`jht`** (Jaminan Hari Tua): saldo lump-sum, nilai = `manualPrice` apa adanya
   (`jhtLocalValue()`/`jhtValueIDR()`, `quantity` dipaksa 1 & diabaikan), diupdate MANUAL tiap
@@ -481,7 +482,10 @@ Kenapa hook: `DECISIONS.md` "efek debt/asset dipusatkan sebagai hook".
   sebelum `?`, danger.js baca query-nya sendiri sekali per hash). Safeguard: preview jumlah, warning backup > 24 jam, checkbox, type-to-confirm,
   wajib online (dicek di view DAN di db.js). Habis bulk delete saldo berubah → arahkan Reconcile.
 - Chart.js dari jsdelivr; offline & belum ke-cache → pesan fallback. iOS bisa evict storage PWA
-  (data master di cloud). `attachThousands()`/`parseAmount()` pasangan format ribuan.
+  (data master di cloud). `attachThousands()`/`parseAmount()` pasangan format ribuan. Input nominal yang akunnya bisa USD
+  (tx-sheet, topup/cairkan goal, Bayar Tagihan) pakai `attachMoneyInput()`/`parseMoney()`/
+  `fmtMoneyInput()` (utils.js): IDR ribuan, USD desimal. Beli/jual asset: akun dibatasi
+  se-currency sama asset (`tradeAccountsFor()` wealth.js) — lintas currency = transfer dulu.
 
 ## Roadmap
 

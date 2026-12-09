@@ -1,15 +1,17 @@
 // Bottom sheet tambah / edit transaksi — quick add flow.
-import { state, activeAccounts, accountBalances, acctById, isCreditAccount, creditUsed, effectiveRate, activeDebts } from "./store.js";
+import { state, accountBalances, acctById, isCreditAccount, creditUsed, effectiveRate, activeDebts } from "./store.js";
 import { add, patch, remove, getAttachment } from "./db.js";
 import {
   openSheet, closeSheet, sheetHead, toast, escapeHtml,
-  parseAmount, attachThousands, todayStr, nowTimeStr, DEFAULT_TX_TIME, monthOf, confirmDialog, fmtNum, fmtMoneyPlain,
+  parseAmount, attachMoneyInput, parseMoney, fmtMoneyInput, todayStr, nowTimeStr, DEFAULT_TX_TIME, monthOf, confirmDialog, fmtNum, fmtMoneyPlain,
 } from "./utils.js";
 
 const LAST_KEY = "fintrack_last_input"; // {accountId, categoryId}
 
 export function openTxSheet(existing = null) {
-  const accounts = activeAccounts();
+  // Akun arsip milik transaksi yang lagi diedit TETAP masuk dropdown — kalau ngga, browser milih
+  // opsi pertama dan Simpan diam-diam mindahin transaksinya ke akun lain.
+  const accounts = state.accounts.filter((a) => !a.isArchived || a.id === existing?.accountId || a.id === existing?.toAccountId);
   if (accounts.length === 0) {
     toast("Buat akun dulu di Settings ⚙️");
     location.hash = "#/settings";
@@ -51,7 +53,7 @@ export function openTxSheet(existing = null) {
   const el = openSheet(`
     ${sheetHead(existing ? "Edit Transaksi" : "Tambah Transaksi")}
     <input id="tx-amount" class="amount-input" inputmode="numeric" placeholder="0"
-      value="${tx.amount ? fmtNum(tx.amount) : ""}" autocomplete="off" />
+      value="${fmtMoneyInput(tx.amount, acctById(tx.accountId)?.currency)}" autocomplete="off" />
 
     <div class="type-toggle">
       <button data-type="expense" class="t-expense">Expense</button>
@@ -67,12 +69,12 @@ export function openTxSheet(existing = null) {
     <div id="acct-section">
       <label id="acct-label">Akun</label>
       <select id="tx-account">
-        ${accounts.map((a) => `<option value="${a.id}" ${a.id === tx.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})</option>`).join("")}
+        ${accounts.map((a) => `<option value="${a.id}" ${a.id === tx.accountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})${a.isArchived ? " · arsip" : ""}</option>`).join("")}
       </select>
       <div id="to-acct-wrap" class="hidden">
         <label>Ke Akun</label>
         <select id="tx-to-account">
-          ${accounts.map((a) => `<option value="${a.id}" ${a.id === tx.toAccountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})</option>`).join("")}
+          ${accounts.map((a) => `<option value="${a.id}" ${a.id === tx.toAccountId ? "selected" : ""}>${escapeHtml(a.name)} (${a.currency})${a.isArchived ? " · arsip" : ""}</option>`).join("")}
         </select>
         <div id="fx-wrap" class="hidden">
           <div class="row">
@@ -118,12 +120,12 @@ export function openTxSheet(existing = null) {
         <div class="row">
           <div>
             <label>Nominal Biaya</label>
-            <input id="tx-fee-amount" inputmode="numeric" placeholder="0" autocomplete="off" value="${existingFee ? fmtNum(existingFee.amount) : ""}" />
+            <input id="tx-fee-amount" inputmode="numeric" placeholder="0" autocomplete="off" value="${existingFee ? fmtMoneyInput(existingFee.amount, acctById(tx.accountId)?.currency) : ""}" />
           </div>
           <div>
             <label>Kategori Biaya</label>
             <select id="tx-fee-cat">
-              ${expenseCats.map((c) => `<option value="${c.id}" ${c.id === feeCatDefault ? "selected" : ""}>${c.icon || "📦"} ${escapeHtml(c.name)}</option>`).join("")}
+              ${expenseCats.map((c) => `<option value="${c.id}" ${c.id === feeCatDefault ? "selected" : ""}>${escapeHtml(c.icon || "📦")} ${escapeHtml(c.name)}</option>`).join("")}
             </select>
           </div>
         </div>
@@ -138,7 +140,13 @@ export function openTxSheet(existing = null) {
   `);
 
   const amountInput = el.querySelector("#tx-amount");
-  attachThousands(amountInput);
+  // Nominal ngikut currency akun sumber (USD boleh desimal) — lihat attachMoneyInput() utils.js.
+  const srcCur = () => acctById(el.querySelector("#tx-account").value)?.currency;
+  const amountMoney = attachMoneyInput(amountInput, srcCur);
+  const parseMain = () => parseMoney(amountInput.value, srcCur());
+  // Didaftarin SEBELUM listener change lain di #tx-account (fx/fee hint) — biar pas mereka jalan,
+  // nominal udah dikonversi ke format currency akun yang baru.
+  el.querySelector("#tx-account").addEventListener("change", () => amountMoney.sync());
   if (!existing) setTimeout(() => amountInput.focus(), 250);
 
   // Foto/link bukti (ditulis sheet Bayar Cicilan / piutang, wealth.js) — di sini cuma DITAMPILIN
@@ -186,14 +194,14 @@ export function openTxSheet(existing = null) {
   const convert = (amt, rate) => (fromAcct()?.currency === "USD" ? amt * rate : (rate > 0 ? amt / rate : 0));
   const recomputeToAmount = () => {
     if (!fxNeeded()) return;
-    const amt = parseAmount(amountInput.value);
+    const amt = parseMain();
     const rate = fxRateVal();
     toAmountInput.value = amt > 0 && rate > 0 ? fmtDest(convert(amt, rate)) : "";
     updateFxHint();
   };
   const recomputeRate = () => {
     if (!fxNeeded()) return;
-    const amt = parseAmount(amountInput.value);
+    const amt = parseMain();
     const dest = parseDest();
     if (amt > 0 && dest > 0) {
       const rate = fromAcct().currency === "USD" ? dest / amt : amt / dest;
@@ -205,7 +213,7 @@ export function openTxSheet(existing = null) {
     if (!fxNeeded()) { fxHint.textContent = ""; return; }
     const dest = parseDest();
     fxHint.textContent = dest > 0
-      ? `${fromAcct().name} −${fmtMoneyPlain(parseAmount(amountInput.value), fromAcct().currency)} → ${toAcct().name} +${fmtMoneyPlain(dest, toAcct().currency)}`
+      ? `${fromAcct().name} −${fmtMoneyPlain(parseMain(), fromAcct().currency)} → ${toAcct().name} +${fmtMoneyPlain(dest, toAcct().currency)}`
       : "";
   }
   const syncFx = () => {
@@ -246,7 +254,7 @@ export function openTxSheet(existing = null) {
     if (type !== "transfer" && !cats.find((c) => c.id === categoryId)) categoryId = cats[0]?.id || "";
     el.querySelector("#cat-grid").innerHTML = cats.map((c) => `
       <div class="cat-cell ${c.id === categoryId ? "active" : ""}" data-cat="${c.id}">
-        <span class="em">${c.icon || "📦"}</span><span>${escapeHtml(c.name)}</span>
+        <span class="em">${escapeHtml(c.icon || "📦")}</span><span>${escapeHtml(c.name)}</span>
       </div>`).join("");
     el.querySelectorAll("[data-cat]").forEach((cell) => {
       cell.onclick = () => { categoryId = cell.dataset.cat; renderCatGrid(); };
@@ -257,14 +265,16 @@ export function openTxSheet(existing = null) {
   const feeOn = el.querySelector("#tx-fee-on");
   const feeAmountInput = el.querySelector("#tx-fee-amount");
   const feeHint = el.querySelector("#fee-hint");
-  if (feeAmountInput) attachThousands(feeAmountInput);
+  // Biaya motong akun yang SAMA → format & parse-nya ikut currency akun itu juga.
+  const feeMoney = feeAmountInput ? attachMoneyInput(feeAmountInput, srcCur) : null;
+  el.querySelector("#tx-account").addEventListener("change", () => feeMoney?.sync());
 
   function updateFeeHint() {
     if (!feeHint) return;
     if (!feeOn?.checked) { feeHint.textContent = ""; return; }
     const acct = state.accounts.find((a) => a.id === el.querySelector("#tx-account").value);
-    const main = parseAmount(amountInput.value);
-    const fee = parseAmount(feeAmountInput.value);
+    const main = parseMain();
+    const fee = parseMoney(feeAmountInput.value, srcCur());
     // Insight yang beneran kepake: TOTAL yang keluar dari akun sumber. Buat transfer ini penting
     // — yang nyampe ke akun tujuan cuma nominal utama, tapi yang kepotong = utama + biaya.
     feeHint.textContent = fee > 0
@@ -290,7 +300,7 @@ export function openTxSheet(existing = null) {
   el.querySelector("[data-close]").onclick = closeSheet;
 
   el.querySelector("#tx-save").onclick = async () => {
-    const amount = parseAmount(amountInput.value);
+    const amount = parseMain();
     const date = el.querySelector("#tx-date").value;
     const time = el.querySelector("#tx-time").value || DEFAULT_TX_TIME;
     const accountId = el.querySelector("#tx-account").value;
@@ -300,7 +310,7 @@ export function openTxSheet(existing = null) {
     // Biaya tambahan: aktif cuma kalau checkbox nyala DAN tipenya bukan income (section-nya
     // ke-hide pas income, tapi checkbox-nya bisa aja masih ke-check dari sebelum ganti tipe).
     const feeActive = !!feeOn?.checked && type !== "income";
-    const feeAmount = feeActive ? parseAmount(feeAmountInput.value) : 0;
+    const feeAmount = feeActive ? parseMoney(feeAmountInput.value, srcCur()) : 0;
     const feeCategoryId = el.querySelector("#tx-fee-cat")?.value || null;
 
     if (!amount || amount <= 0) return toast("Isi nominalnya dulu");

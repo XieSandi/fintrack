@@ -65,7 +65,7 @@ export function render(root) {
     <div class="card">
       ${milestone.achieved ? `<div class="sub" style="color:#d9bc7f; margin-bottom:8px">🏆 Tercapai! Set milestone berikutnya.</div>` : ""}
       <label>Target Net Worth (Rp)</label>
-      <input id="s-target" inputmode="numeric" value="${fmtNum(state.settings.targetNetWorth || 100000000)}" />
+      <input id="s-target" inputmode="numeric" value="${state.settings.targetNetWorth ? fmtNum(state.settings.targetNetWorth) : ""}" />
       <label>Target Bulan (opsional)</label>
       <input id="s-target-date" type="month" value="${state.settings.targetDate || ""}" />
       <label>Kurs USD/IDR manual (kosong = auto)</label>
@@ -179,7 +179,7 @@ export function render(root) {
     const rateA = parseFloat(root.querySelector("#s-proj-rate-a").value);
     const rateB = parseFloat(root.querySelector("#s-proj-rate-b").value);
     await updateSettings({
-      targetNetWorth: target || 100000000, targetDate, usdIdrManual: kursManual || null,
+      targetNetWorth: target || 0, targetDate, usdIdrManual: kursManual || null,
       projectionRateA: (isNaN(rateA) || rateA < 0 ? 5 : rateA) / 100,
       projectionRateB: (isNaN(rateB) || rateB < 0 ? 7 : rateB) / 100,
     });
@@ -235,6 +235,8 @@ export function render(root) {
         "Mode import:\n\nOK = REPLACE ALL (hapus semua data sekarang, ganti dengan isi file)\nCancel = MERGE (gabungkan, data dengan id sama akan ditimpa dari file)"
       );
       if (replace && !confirmDialog("Yakin REPLACE ALL? Semua data di cloud akan dihapus dulu.")) return;
+      // Cancel di dialog pertama = MERGE, jadi tanpa konfirmasi ini ga ada jalan buat batal.
+      if (!replace && !confirmDialog("Lanjut MERGE? Data dengan id sama ditimpa dari file.\n\nCancel = batal import.")) return;
       toast("Importing... jangan tutup app");
       await importAll(backup, replace ? "replace" : "merge");
       toast("Import selesai ✓");
