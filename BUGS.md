@@ -1,9 +1,10 @@
 # FinTrack — Catatan Bug (audit 2026-12-09)
 
-Hasil audit kode di `main`. Yang udah diperbaiki dihapus dari daftar ini; perbaikannya ada di
-working tree (belum di-commit, `CACHE_VERSION` `fintrack-v89`). Sisa temuan di bawah.
+Hasil audit kode di `main`. Yang udah diperbaiki dihapus dari daftar ini — perbaikannya udah
+di-deploy (`CACHE_VERSION` `fintrack-v90`), ceritanya di `DECISIONS.md` "Audit 2026-12". Sisa
+temuan di bawah; #4 udah jadi TASK-1 di `TASKS.md`.
 
-Yang udah dicek dan aman: `calc.test.mjs` (199 lolos), `precache.test.mjs`, syntax semua file JS,
+Yang udah dicek dan aman: `calc.test.mjs` (201 lolos), `precache.test.mjs`, syntax semua file JS,
 semua import/export antar-modul, semua target route, file live di GitHub Pages, dan provider
 eksternal (Frankfurter, TradingView, CoinGecko, CDN Chart.js, Firebase SDK).
 
@@ -27,11 +28,14 @@ eksternal (Frankfurter, TradingView, CoinGecko, CDN Chart.js, Firebase SDK).
 
 ## Minor
 
-Semua temuan minor udah diperbaiki 2026-12-09 (belum di-commit, `CACHE_VERSION` naik ke v89).
+Semua temuan minor udah diperbaiki (v90).
 
 ## Belum dicek
 
-- Belum dijalanin di browser — semua dari baca kode, test, dan request ke endpoint.
+- Belum dijalanin di browser — semua dari baca kode, test, dan request ke endpoint. Perbaikan v90
+  juga belum dites di device (daftar yang perlu dites: cicilan kartu end-to-end, saldo akun yang
+  pernah nerima pencairan, nominal USD desimal, beli/jual asset USD, ngetik di Setting & Zona
+  Bahaya, section "✅ Selesai").
 - Belum dibaca baris per baris: `report-md.js`, sheet claim (`openNewReceivableSheet()`,
   `openReceivableDetailSheet()`, `openQtylessTradeSheet()`), tab Total + chart di `wealth.js`,
   dan sisa `integrity.js`.

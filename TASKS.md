@@ -18,7 +18,27 @@ ATURAN WAJIB berlaku, terutama:
   **HAPUS** task-nya dari TASKS.md (bukan dicoret/diarsipin — riwayatnya udah ada di dua file
   itu), kasih ringkasan perubahan + file yang disentuh.
 
-Ga ada task aktif di backlog sekarang.
+## TASK-1 — Tulis berantai aman offline (`BUGS.md` #4)
+
+**Masalah.** `add()`/`patch()`/`remove()` di `js/db.js` nge-`await` `addDoc`/`updateDoc`/
+`deleteDoc`, yang baru resolve setelah server ack. Offline: tulisan pertama masuk cache lokal,
+tapi hook (efek debt/asset, cascade biaya, hapus attachment) dan langkah berikutnya di sheet
+nunggu sampai online — dan hilang kalau app ditutup duluan. Rincian akibatnya: `BUGS.md` #4.
+
+**Yang harus beres.**
+- Hook dan langkah lanjutan jalan tanpa nunggu ack server (id dokumen baru bisa dibikin duluan
+  lewat `doc(collection)`), urutan tulis lokal tetap sama.
+- Error dari server (mis. ditolak rules) tetap sampai ke user — lewat toast terpisah, karena
+  sheet-nya udah nutup.
+- Sheet multi-langkah dicek satu-satu: biaya tambahan (`tx-sheet.js`), beli/jual asset & qtyless,
+  Claim baru, Hutang baru, Bayar Tagihan (pecah per cicilan), "Catat Semua" recurring
+  (`lastPostedMonth`), foto bukti (`addAttachment` — pertimbangin tetap wajib online).
+- `bulkDelete()`/`importAll()` TETAP wajib online, jangan diubah.
+- Tes manual: mode pesawat → catat transaksi + biaya, bayar cicilan, beli asset, Catat Semua →
+  tutup app → buka online → cek ga ada yang hilang/dobel.
+
+Kerjain SETELAH batch bugfix 2026-12 (v90) dites di device — perubahan ini nyentuh semua jalur
+tulis, jangan digabung.
 
 Task yang udah selesai SENGAJA ga diarsipin di sini — biar file ini murni backlog. Riwayat
 "kenapa"-nya ada di `DECISIONS.md`, aturan operasional yang berlaku sekarang ada di `CLAUDE.md`.
@@ -50,3 +70,7 @@ Lihat Roadmap di bawah buat kandidat berikutnya (belum jadi task resmi).
 11. Snapshot bulan yang kelewat bisa direkonstruksi SEBAGIAN dari jurnal (cash per akun, outstanding
     hutang, goal savings — semua derivable buat tanggal manapun; cuma harga asset yang ga bisa).
     Backfill "Snapshot Historis" bisa diisi breakdown beneran, bukan cuma satu angka manual.
+12. Nominal desimal USD di template Recurring & sheet Bayar Cicilan (sekarang masih format
+    ribuan; `attachMoneyInput()` udah ada di utils.js). Sekalian: batasi akun se-currency di
+    Jual/Cairkan Fixed Assets & kupon/pokok bond (pola `tradeAccountsFor()`).
+13. Sisa audit 2026-12 yang belum dibaca baris per baris (lihat `BUGS.md` "Belum dicek").

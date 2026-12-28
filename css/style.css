@@ -122,6 +122,8 @@ label { display: block; font-size: 11px; color: var(--muted); text-transform: up
 .btn-lg { padding: 13px 20px; font-size: 15px; width: 100%; }
 .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
 .btn-block { width: 100%; }
+/* Tombol mati HARUS keliatan mati — dulu tampilannya sama persis kayak tombol aktif. */
+.btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- Home ---------- */
 .networth-banner {

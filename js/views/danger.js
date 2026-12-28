@@ -16,6 +16,17 @@ let confirmInput = "";
 // ga konsisten tanpa ngilangin transaksinya. Mode total selalu semua.
 let include = { transactions: true, budgets: true, snapshots: true };
 let presetApplied = "";
+// Proses hapus lagi jalan. DISIMPAN DI MODULE (bukan di DOM): tiap batch commit bikin store emit
+// → app.js nge-render ulang view ini di tengah proses. Tanpa flag ini render ulang itu ngilangin
+// kartu progress dan NGAKTIFIN LAGI tombol Hapus — keliatannya "tombolnya ga ngapa-ngapain", dan
+// tap kedua jalanin bulkDelete() dobel (efek qty asset/hutang kebalik dua kali).
+let busy = false;
+let progress = { done: 0, total: 0 };
+
+// Tanda hubung dari keyboard HP kadang bukan "-" biasa (en/em dash, minus) dan spasi bisa dobel
+// — disamain dulu biar "2026-12" yang keliatannya bener ga ditolak diam-diam. Huruf besar/kecil
+// TETAP harus sama.
+const normConfirm = (s) => String(s ?? "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").trim();
 
 function availableYears() {
   const set = new Set([currentMonth().slice(0, 4)]);
@@ -36,6 +47,8 @@ function backupStale() {
   return Date.now() - new Date(last).getTime() > 24 * 3600 * 1000;
 }
 
+const onDangerRoute = () => location.hash.startsWith("#/danger");
+
 export function render(root) {
   // Deep link dari Setting: #/danger?mode=month|year|total (router cuma baca bagian sebelum "?").
   const preset = (location.hash.split("?")[1] || "").match(/mode=(month|year|total)/)?.[1];
@@ -54,8 +67,18 @@ export function render(root) {
 
   // Fungsi (bukan const doang): `confirmInput` berubah tiap ketikan TANPA render ulang view (lihat
   // handler #dg-confirm di bawah), jadi syaratnya harus dihitung ulang pas dipakai.
-  const canDeleteNow = () => online && (historyCount > 0 || includeMaster)
-    && ackChecked && confirmInput.trim() === required;
+  // Alasan tombol Hapus masih mati (null = boleh hapus). Ditampilin di bawah tombol — tombol mati
+  // tanpa keterangan kebaca sebagai "tombolnya rusak".
+  const blockReason = () => {
+    if (busy) return "Lagi menghapus, tunggu sampai selesai.";
+    if (!online) return "Butuh koneksi internet.";
+    if (historyCount === 0 && !includeMaster) return "Ga ada data yang cocok di periode ini.";
+    if (!ackChecked) return "Centang dulu kotak di atas.";
+    if (normConfirm(confirmInput) === "") return `Ketik ${required} di kolom konfirmasi.`;
+    if (normConfirm(confirmInput) !== required) return `Teks konfirmasi belum sama. Ketik persis: ${required}`;
+    return null;
+  };
+  const canDeleteNow = () => blockReason() === null;
   const canDelete = canDeleteNow();
 
   root.innerHTML = `
@@ -138,16 +161,28 @@ export function render(root) {
         Gue udah backup / gue paham resikonya
       </label>
       <label style="margin-top:14px">Ketik "${escapeHtml(required)}" buat konfirmasi</label>
-      <input id="dg-confirm" type="text" autocomplete="off" value="${escapeHtml(confirmInput)}" placeholder="${escapeHtml(required)}" />
-      <button id="dg-delete" class="btn btn-danger btn-block" style="margin-top:14px" ${canDelete ? "" : "disabled"}>🗑️ Hapus Sekarang</button>
+      <input id="dg-confirm" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${escapeHtml(confirmInput)}" placeholder="${escapeHtml(required)}" ${busy ? "disabled" : ""} />
+      <button id="dg-delete" class="btn btn-danger btn-block" style="margin-top:14px" ${canDelete ? "" : "disabled"}>🗑️ ${busy ? "Menghapus..." : "Hapus Sekarang"}</button>
+      <div id="dg-hint" class="sub" style="margin-top:8px" aria-live="polite">${escapeHtml(blockReason() || "")}</div>
     </div>
 
-    <div id="dg-progress" class="card hidden">
+    <div id="dg-progress" class="card ${busy ? "" : "hidden"}">
       <div class="card-title">Memproses...</div>
-      <div id="dg-progress-text" class="sub">Menghapus...</div>
+      <div id="dg-progress-text" class="sub"></div>
       <div class="progress" style="margin-top:8px"><div id="dg-progress-bar" class="p-red" style="width:0%"></div></div>
     </div>
   `;
+
+  // Selalu cari elemennya lagi (bukan disimpan di variabel): view bisa ke-render ulang di tengah
+  // proses, elemen lama udah lepas dari halaman.
+  const paintProgress = () => {
+    const { done, total } = progress;
+    const text = root.querySelector("#dg-progress-text");
+    const bar = root.querySelector("#dg-progress-bar");
+    if (text) text.textContent = total > 0 ? `Menghapus ${done}/${total}...` : "Menghapus...";
+    if (bar) bar.style.width = total > 0 ? `${Math.round((done / total) * 100)}%` : "0%";
+  };
+  if (busy) paintProgress();
 
   root.querySelectorAll("[data-mode]").forEach((b) => {
     b.onclick = () => { mode = b.dataset.mode; confirmInput = ""; render(root); };
@@ -168,6 +203,8 @@ export function render(root) {
     confirmInput = e.target.value;
     const btn = root.querySelector("#dg-delete");
     if (btn) btn.disabled = !canDeleteNow();
+    const hint = root.querySelector("#dg-hint");
+    if (hint) hint.textContent = blockReason() || "";
   });
 
   root.querySelector("#dg-backup-now")?.addEventListener("click", async () => {
@@ -186,13 +223,10 @@ export function render(root) {
   });
 
   root.querySelector("#dg-delete")?.addEventListener("click", async () => {
-    if (!canDeleteNow()) return;
-    const btn = root.querySelector("#dg-delete");
-    btn.disabled = true;
-    const progressCard = root.querySelector("#dg-progress");
-    const progressText = root.querySelector("#dg-progress-text");
-    const progressBar = root.querySelector("#dg-progress-bar");
-    progressCard.classList.remove("hidden");
+    if (busy || !canDeleteNow()) return;
+    busy = true;
+    progress = { done: 0, total: 0 };
+    render(root); // tombol + input dikunci, kartu progress muncul (dan tetap ada walau ke-render ulang)
 
     // Jaga-jaga user nutup/refresh tab pas proses jalan (hashchange di app.js ga ke-block —
     // JS-nya tetep lanjut jalan di background walau pindah halaman, cuma progress UI-nya ga
@@ -208,20 +242,20 @@ export function render(root) {
         include: mode === "total" ? undefined : include,
         includeMaster,
         keepApiKeys,
-        onProgress: (done, total) => {
-          progressText.textContent = total > 0 ? `Menghapus ${done}/${total}...` : "Menghapus...";
-          progressBar.style.width = total > 0 ? `${Math.round((done / total) * 100)}%` : "0%";
-        },
+        onProgress: (done, total) => { progress = { done, total }; paintProgress(); },
       });
       toast(`Terhapus: ${deleted.transactions} transaksi · ${deleted.budgets} budget · ${deleted.snapshots} snapshot`, 4000);
       mode = "month"; selMonth = currentMonth(); confirmInput = ""; ackChecked = false;
-      location.hash = "#/settings";
+      busy = false;
+      // Cuma pindah kalau user masih di halaman ini (bisa aja udah pindah route pas proses jalan).
+      if (onDangerRoute()) location.hash = "#/settings";
     } catch (e) {
       console.error(e);
       toast("Gagal menghapus: " + (e.message || "unknown error"));
-      progressCard.classList.add("hidden");
-      btn.disabled = false;
+      busy = false;
+      if (onDangerRoute()) render(root); // JANGAN render ke #view kalau user udah di halaman lain
     } finally {
+      busy = false;
       window.removeEventListener("beforeunload", beforeUnload);
     }
   });

@@ -1176,3 +1176,63 @@ itu; total bayar dipecah jadi transfer per cicilan (ber-debtId, biar hook nuruni
 + transfer sisa tagihan. Dipecah (bukan satu transfer dengan banyak debtId) karena model
 transaksi cuma punya SATU `debtId` dan hook debt per transaksi — satu transfer per cicilan adalah
 bentuk paling sederhana yang reversal-nya tetap benar pas salah satu dihapus.
+
+## Audit 2026-12: batch bugfix dari baca ulang seluruh kode (2026-12)
+
+Audit statis seluruh app (test, syntax, import/export, route, endpoint eksternal, baca kode) nemu
+sepuluh bug + beberapa minor. Semua dicatat dulu di `BUGS.md`, lalu dicicil dari yang termudah.
+Yang belum: tulis berantai offline (`BUGS.md` #4, jadi TASK-1 di `TASKS.md`). Catatan "kenapa"
+per perbaikan:
+
+**"Tambah Hutang / Cicilan" ga pernah nyimpen.** `openNewDebtSheet()` manggil `closeSheet()` lalu
+masih baca `#nd-inst`/`#nd-due`/`#nd-months`/`#nd-cat`. `openSheet()` balikin elemen `#sheet` itu
+sendiri dan `closeSheet()` ngosongin `innerHTML`-nya, jadi `querySelector` balik `null` →
+`TypeError` sebelum `add("debts")` jalan — tanpa toast, karena error-nya di promise yang ga
+ditangkep. Kena ketiga jenis hutang, dan udah begitu sebelum fitur cicilan kartu ditambah (jadi
+cicilan kartu praktis belum pernah kepakai dengan data asli sebelum fix ini). Jadi ATURAN WAJIB
+#13. Scan seluruh sheet: cuma satu tempat ini yang punya polanya.
+
+**`assetDir:"redeem"` ngedebit akun.** `accountBalances()` cuma ngenalin `"sell"` sebagai dana
+masuk; `"redeem"` (cairkan pokok bond, jual CAPEX, cairkan JHT penuh) jatuh ke cabang transfer
+biasa. Ada sejak fitur bond, ga ketahuan karena `txRow()` nampilinnya sebagai dana masuk dan ga
+ada test. Konsekuensi fix: saldo akun yang pernah nerima pencairan naik 2× nominal; kalau dulu
+selisihnya ditutup lewat Reconcile, penyesuaian lama itu jadi dobel dan perlu reconcile ulang.
+Data transaksi lama TIDAK dimigrasi — yang salah kalkulasinya, bukan datanya.
+
+**Beli/jual asset dibatasi akun se-currency.** `amount` dihitung dalam currency asset lalu
+didebit mentah ke akun mana pun. Dua opsi: konversi pakai `effectiveRate()` di sheet trade, atau
+batasi dropdown. Owner milih batasi ("transfer dulu") — transfer lintas currency udah punya field
+kurs + nominal diterima yang bisa dikoreksi manual, sedangkan konversi otomatis di sheet trade
+bakal nyimpen kurs tebakan yang ga bisa dikoreksi. Berlaku juga buat asset qtyless & Claim.
+
+**Nominal USD desimal: cuma di input yang akunnya bisa USD.** `attachThousands()` ngebuang semua
+non-digit (benar buat Rupiah). Daripada ngubah helper itu (dipakai puluhan input yang emang
+Rupiah: budget, target, limit, hutang), dibikin `attachMoneyInput()` yang ngikut currency akun
+terpilih dan dipasang di sheet transaksi, topup/cairkan goal, dan Bayar Tagihan. Recurring &
+Bayar Cicilan hutang SENGAJA belum (hutang selalu Rupiah; recurring USD belum ada kasusnya).
+
+**Asset `redeemed` dapet section "✅ Selesai".** Sebelumnya difilter total dari list sementara
+toast-nya nyuruh "hapus di Edit Asset" — ga ada jalan ke sana. Dipilih section di bawah list
+(pola Arsip Debt/Claim) ketimbang tombol hapus di sheet detail pencairan, biar satu tempat aja
+yang ngurus hapus asset (guard link goal & `deleteAssetKeepHistory()` udah di Edit Asset).
+
+**Penunda re-render cuma buat Setting & Zona Bahaya.** Input teks di view (bukan sheet) kehapus /
+kehilangan fokus tiap store emit, dan danger.js malah nge-render ulang per ketikan. Guard global
+ditolak: view lain ngandelin render langsung (rate proyeksi Wealth nulis setting lalu nunggu chart
+ke-render), dan `<select>` di desktop tetap fokus abis dipilih — view-nya bakal basi. Render
+tertunda juga SENGAJA ga dijalanin di `focusout`: blur kejadian pas `mousedown` di tombol Simpan,
+render di situ ngeganti tombolnya sebelum `click` nyampe (klik hilang + ketikan kehapus). Makanya
+pemicunya klik tombol + jeda 250 ms, plus guard dilepas 4 detik (di iOS tap tombol ga nge-blur
+input, dan emit hasil tulis bisa telat).
+
+**Listener gagal ga bikin `ready`.** Opsi "tandain ready biar app kebuka" ditolak —
+`upsertSnapshot()` bakal nulis snapshot dari data yang cuma kebaca sebagian. Cukup `loadError`
+ditampilin.
+
+**Lain-lain.** Edit transaksi di akun arsip: akun itu tetap masuk dropdown (dulu Simpan diam-diam
+mindahin ke akun pertama). Import: Cancel di dialog pertama = MERGE, jadi ditambah konfirmasi
+kedua sebagai jalan batal (dialog native cuma dua tombol; sheet tiga tombol dianggap berlebihan).
+Chart.js: `<script>` tanpa `crossorigin` = respons opaque = SW ga pernah nge-cache, padahal
+komentar di `sw.js` ngeklaim chart jalan offline. Kurs pindah ke `api.frankfurter.dev/v1` (domain
+lama cuma redirect). Hapus kategori/akun ngecek referensi di luar transaksi. Icon kategori
+di-escape. Target Milestone bisa dikosongin (dulu dipaksa balik ke default).

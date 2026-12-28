@@ -6,7 +6,8 @@ net worth menuju 🏆 Main Milestone.
 
 File ini = aturan **"apa yang berlaku SEKARANG"**, ringkas. Narasi "kenapa" (insiden, keputusan
 desain, alternatif yang ditolak) ada di `DECISIONS.md` — kalau ada bullet yang bilang "lihat
-DECISIONS.md", ceritanya di sana. Backlog + roadmap: `TASKS.md`. Konteks personal owner:
+DECISIONS.md", ceritanya di sana. Backlog + roadmap: `TASKS.md`. Temuan audit yang belum
+diperbaiki: `BUGS.md` (hapus entrinya begitu beres). Konteks personal owner:
 `CLAUDE.local.md` (lihat bagian paling bawah).
 
 **Dua konsep target, SENGAJA terpisah — jangan digabung/di-rename:**
@@ -30,7 +31,8 @@ DECISIONS.md", ceritanya di sana. Backlog + roadmap: `TASKS.md`. Konteks persona
 - **Tema calm dark** (`--bg #101318`; aksen `--green #8fbe9f`, `--red #d99494`, `--blue #8bacd0`,
   `--yellow #d9bc7f`) — jangan balik ke neon. Var: `--x` teks/garis, `--x-dim` background aktif/
   badge, `--x-edge` border aktif. Inline style JS pakai `var(--x)`; **Chart.js WAJIB literal hex**
-  (canvas ga bisa resolve CSS var) — ganti palet = update dua-duanya.
+  (canvas ga bisa resolve CSS var) — ganti palet = update dua-duanya. `--bg` juga dipakai `theme-color`
+  (`index.html`) + `background_color`/`theme_color` (`manifest.json`) — ganti = tiga tempat.
 - **Layout mobile-first + satu breakpoint `@media (min-width: 860px)`** (blok bawah
   `css/style.css`): `.view` melebar ke `--maxw`, header pakai `.header-inner`, bottom nav jadi
   pill, sheet jadi modal tengah (`popin`), slider horizontal jadi grid. Hover dikurung
@@ -41,7 +43,8 @@ DECISIONS.md", ceritanya di sana. Backlog + roadmap: `TASKS.md`. Konteks persona
 ```
 index.html            shell: header, #view, FAB, bottom nav, sheet, toast, banner update SW
 css/style.css         tema + breakpoint desktop
-js/app.js             auth flow, hash router (ROUTES), month picker, SW register + banner update
+js/app.js             auth flow, hash router (ROUTES), month picker, SW register + banner update,
+                       penunda re-render pas ngetik di Setting/Danger (lihat Known Quirks)
 js/firebase.js        init SDK via CDN + offline persistence
 js/store.js           state global + onSnapshot listeners; wrapper tipis ke calc.js (nyuntik
                        `state` & `currentMonth()`) — view WAJIB import derived lewat sini
@@ -56,7 +59,8 @@ js/recurring-sheet.js sheet "Awal Bulan": konfirmasi post recurring + salin budg
 js/report-md.js       buildMonthlyReport(month) → laporan .md buat di-paste ke AI
 js/integrity.js       scanIntegrity(state) → cek referensi yatim, read-only
 js/utils.js           format, tanggal, toast, sheet, escapeHtml, blur mode, copyText, hardRefresh,
-                       compressImage, makeSortable (drag reorder)
+                       compressImage, makeSortable (drag reorder), attachMoneyInput (nominal
+                       ngikut currency akun)
 js/views/             home, transactions, budget, wealth, settings, accounts, categories, goals,
                        recurring, danger
 tests/calc.test.mjs   smoke test calc.js (node tests/calc.test.mjs) — bukan runtime, GA di PRECACHE
@@ -118,7 +122,11 @@ accountNumber?, creditLimit?, isArchived?, sortOrder?}`.
   `buildPosition()` (report-md.js) — dua mapping itu ambil field satu-satu, bukan spread; ada
   komentar guard. Backup JSON BOLEH bawa (itu restore lokal). Ikut blur, copy selalu nilai asli.
 - **`isArchived`** akun = ditutup: `activeAccounts()` dipakai LANGSUNG di `totalCashIDR()`
-  (saldo berhenti dihitung). Beda dari goal (lihat `goals`).
+  (saldo berhenti dihitung). Beda dari goal (lihat `goals`). Dropdown akun di sheet EDIT
+  (`openTxSheet()`, topup/cairkan goal) WAJIB tetap nyertain akun arsip milik transaksi yang lagi
+  diedit (label "· arsip") — kalau ngga, browser milih opsi pertama dan Simpan mindahin akunnya.
+- **Hapus akun** diblok kalau dipakai transaksi, recurring, `creditAccountId` hutang, atau akun
+  kupon/jatuh tempo bond — arsipkan aja.
 - **Tipe `credit`** (kartu kredit): utang = saldo negatif, DERIVED — bukan entity `debts`. Belanja
   CC = expense biasa. **Debt path** (v2, alasan: `DECISIONS.md`): `totalCashIDR()` EXCLUDE bagian
   negatif akun credit (positif/overpay tetap cash), `totalDebtIDR()` = Σ`debtOutstanding()` +
@@ -138,7 +146,8 @@ accountNumber?, creditLimit?, isArchived?, sortOrder?}`.
 `{name, icon, type: expense|income, isPreset}`. `seedIfNeeded()` = sekali (first-run);
 `ensurePresetCategories()` = tiap sesi, idempotent (`put()` id deterministik) — **kategori
 sistem baru tambahin ke sini**, bukan `PRESET_CATEGORIES`. Ga bisa dihapus kalau dipakai
-transaksi. Preset sistem: `cat_adjust_out/in`, `cat_fee`, `cat_bunga`, `cat_cicilan`.
+transaksi, budget, atau recurring. `icon` itu input user — WAJIB `escapeHtml()` kayak `name`.
+Preset sistem: `cat_adjust_out/in`, `cat_fee`, `cat_bunga`, `cat_cicilan`.
 
 ### `transactions`
 `{date, time?, month, amount, type: expense|income|transfer, accountId, toAccountId?, toAmount?,
@@ -374,7 +383,8 @@ satu fungsi matching buat preview & eksekusi) ngisi `totalCapex` snapshot lama d
 `breakdown.assets` yang cocok symbol — TIDAK ngubah `type` historis, skip snapshot tanpa breakdown.
 
 ### `settings/main`
-`targetNetWorth` (Milestone, SATU sumber Home + Wealth), `targetDate?` ("YYYY-MM", buat pace),
+`targetNetWorth` (Milestone, SATU sumber Home + Wealth; dikosongin di Setting = disimpan 0 =
+milestone `hidden`), `targetDate?` ("YYYY-MM", buat pace),
 `usdIdrManual`, `apiKeys:{finnhub}`, `lastBackupAt`, `projectionRateA/B` (desimal, default
 0.05/0.07, diubah dari Setting ATAU tab Proyeksi — field sama), `includeCapexInNetWorth` (default
 false), `includeReceivablesInNetWorth` (default true), `seeded`.
@@ -406,7 +416,9 @@ dihitung langsung dari `netWorthFromParts`) — caller TINGGAL JUMLAH, jangan si
 3. View re-render otomatis via `store.on()` — jangan manipulasi DOM manual abis save; cukup
    tutup sheet + toast.
 4. User input SELALU `escapeHtml()` sebelum innerHTML.
-5. Fitur inti harus jalan **offline** (Firestore persistence).
+5. Fitur inti harus jalan **offline** (Firestore persistence). BELUM sepenuhnya: tulis berantai
+   (`await add()` lalu langkah berikutnya) nunggu ack server — lihat `BUGS.md` #4 / TASK-1.
+   Sampai itu beres, JANGAN nambah jalur tulis multi-dokumen baru yang ngandelin urutan `await`.
 6. Dependency eksternal cuma via CDN + di-cache runtime `sw.js`.
 7. Harga asset SELALU tampil dengan "per {tanggal}".
 8. Nyentuh `js/calc.js` → `node tests/calc.test.mjs` harus hijau. Kalkulasi baru taruh di
@@ -419,6 +431,9 @@ dihitung langsung dari `netWorthFromParts`) — caller TINGGAL JUMLAH, jangan si
 11. Angka di teks/file (report .md, toast) pakai `fmtIDRPlain()`/`fmtMoneyPlain()`, BUKAN
     `fmtIDR()` (wrapper HTML blur).
 12. Data personal owner DILARANG di file yang di-commit — lihat section Konteks Owner di bawah.
+13. **Baca SEMUA nilai form SEBELUM `closeSheet()`.** `openSheet()` balikin elemen `#sheet` itu
+    sendiri dan `closeSheet()` ngosongin `innerHTML`-nya — `el.querySelector()` sesudahnya balik
+    `null` (insiden "Tambah Hutang ga nyimpen", `DECISIONS.md` "Audit 2026-12").
 
 ## Efek samping & jalur bypass (db.js)
 
@@ -481,7 +496,21 @@ Kenapa hook: `DECISIONS.md` "efek debt/asset dipusatkan sebagai hook".
   dipertahankan). Deep link dari Setting `#/danger?mode=month|year|total` (router cuma baca
   sebelum `?`, danger.js baca query-nya sendiri sekali per hash). Safeguard: preview jumlah, warning backup > 24 jam, checkbox, type-to-confirm,
   wajib online (dicek di view DAN di db.js). Habis bulk delete saldo berubah → arahkan Reconcile.
-- Chart.js dari jsdelivr; offline & belum ke-cache → pesan fallback. iOS bisa evict storage PWA
+- **Re-render vs input di halaman**: `store.on()` nulis ulang `innerHTML` view tiap emit. Input
+  teks yang hidup LANGSUNG di view (bukan di sheet) bakal kehapus/kehilangan fokus — makanya
+  `app.js` nunda render selama ada input teks fokus di route `settings`/`danger`
+  (`FOCUS_GUARD_ROUTES`; dilepas 4 detik abis tombol di halaman ditekan, render tertunda jalan
+  250 ms sesudahnya). SENGAJA cuma dua route itu — view lain (rate proyeksi Wealth) ngandelin
+  render langsung. View yang nambah input teks di halaman: daftarin route-nya, dan JANGAN
+  `render(root)` dari handler `input` (danger.js cuma update `disabled` tombol).
+- **Listener Firestore gagal** (rules/permission): `state.loadError` diisi, `state.ready` SENGAJA
+  tetap false (data cuma kebaca sebagian — jangan sampai snapshot ditulis dari situ), `app.js`
+  nampilin "Gagal memuat data (kode)".
+- **Import backup**: dialog pertama OK = REPLACE ALL, Cancel = MERGE; dua-duanya punya konfirmasi
+  kedua, Cancel di situ = batal. `.type-toggle button.active` punya style generik (biru); kelas
+  `t-expense/income/transfer` cuma buat warna khusus.
+- Chart.js dari jsdelivr, `<script>`-nya WAJIB `crossorigin="anonymous"` (tanpa itu respons-nya
+  opaque, `res.ok` false, SW ga pernah nyimpen ke cache); offline & belum ke-cache → pesan fallback. iOS bisa evict storage PWA
   (data master di cloud). `attachThousands()`/`parseAmount()` pasangan format ribuan. Input nominal yang akunnya bisa USD
   (tx-sheet, topup/cairkan goal, Bayar Tagihan) pakai `attachMoneyInput()`/`parseMoney()`/
   `fmtMoneyInput()` (utils.js): IDR ribuan, USD desimal. Beli/jual asset: akun dibatasi

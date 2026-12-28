@@ -9,7 +9,8 @@ Vanilla JS, zero build, Firebase Firestore (offline-first), hosted di GitHub Pag
 
 - 📒 Catat expense/income/transfer per akun (bank, e-wallet, cash, RDN, broker, kartu kredit),
   lengkap dengan tanggal + jam, opsi 🧾 biaya tambahan (admin transfer, parkir, dll), dan
-  transfer lintas mata uang IDR↔USD dengan kurs + nominal diterima yang bisa diisi manual
+  transfer lintas mata uang IDR↔USD dengan kurs + nominal diterima yang bisa diisi manual;
+  nominal di akun USD boleh desimal
 - ⚖️ Sesuaikan saldo (reconcile) jadi transaksi penyesuaian, boleh minus; kartu kredit input-nya
   "tagihan terpakai"
 - 🔢 Simpan no. rekening / no. kartu per akun + tombol copy (sengaja TIDAK ikut ke laporan .md);
@@ -17,7 +18,7 @@ Vanilla JS, zero build, Firebase Firestore (offline-first), hosted di GitHub Pag
 - 📊 Budget bulanan per kategori + progress bar + salin dari bulan lalu
 - 💰 Assets (saham IDX per lot, US fractional shares, reksa dana, deposito, emas, crypto,
   obligasi/SBN ritel, JHT/jaminan hari tua, CAPEX/barang susut) dengan harga manual/auto + P&L, plus Catat
-  Pembelian/Penjualan (weighted avg buy price)
+  Pembelian/Penjualan (weighted avg buy price) dari akun yang se-mata-uang sama asset-nya
 - 🏦 Obligasi/SBN ritel: nilai par (bukan fluktuatif ala saham), hitung mundur jatuh tempo, catat
   kupon masuk & cairkan pokok — kupon sengaja TIDAK auto-post (pajak & timing mutasi beda-beda)
 - 🔢 Mode "Jumlah N/A" buat posisi lump-sum (deposito, emas, investasi bisnis) — pembelian nambah
@@ -29,18 +30,21 @@ Vanilla JS, zero build, Firebase Firestore (offline-first), hosted di GitHub Pag
   toggle ikut net worth) · Debt & Claim
 - 💳 Kartu kredit sebagai akun biasa (utang derived dari saldo negatif) + Debt tracker terpisah
   buat cicilan tetap: hutang baru bisa sekalian catat dana pinjaman masuk ke akun, detail per
-  hutang (progress + riwayat), Bayar Cicilan dengan foto/link bukti, arsip (ga pernah dihapus)
+  hutang (progress + riwayat), Bayar Cicilan dengan foto/link bukti, arsip (ga pernah dihapus);
+  cicilan kartu kredit (barang dibeli pakai kartu, dicicil) ikut terbayar lewat Bayar Tagihan
 - 🤝 Claim (piutang): catat uang yang dipinjemin ke orang — potong akun sumber, siapa & kapan
   bisa ditagih, pembayaran dicicil (tiap cicilan satu transaksi) dengan foto/link bukti, tab
   sendiri di Wealth + toggle ikut/enggak di net worth, arsip (ga pernah dihapus)
 - 🗑️ Asset yang posisinya udah 0 bisa dihapus walau punya riwayat beli/jual — transaksinya tetap
-  ada di History (ditandai "asset dihapus")
+  ada di History (ditandai "asset dihapus"); yang udah dicairkan/dijual pindah ke section
+  "✅ Selesai"
 - 🔁 Recurring/rutin bulanan (termasuk DCA beli asset) dengan konfirmasi "Awal Bulan"
 - 👁️ Blur mode — mask semua angka finansial jadi asterisk **panjang tetap**, jadi ordo angkanya
   ga ketebak dari jumlah bintang atau lebar teksnya (buat dipakai di tempat umum)
 - 💵 Kurs USD/IDR auto (frankfurter.dev) dengan override manual
 - ⚡ Auto price asset: saham IDX (TradingView, tanpa key), saham/ETF US (Finnhub), crypto (CoinGecko, tanpa key) — tombol 🔄 di tab Assets + auto-refresh 1x/hari saat app dibuka; per-asset bisa dikunci manual
 - ⚡ Offline-first: catat transaksi tanpa internet, auto-sync saat online (Firestore persistence)
+  — transaksi yang nulis lebih dari satu dokumen belum sepenuhnya aman offline, lihat `BUGS.md`
 - 📄 Export laporan .md siap paste ke AI, plus backup/restore JSON (Replace All / Merge)
 - 🩺 Cek Integritas Data (scan referensi yatim, read-only) + Reset Data (Zona Bahaya)
 - 📱 PWA installable + banner "Versi baru siap" (update service worker cukup satu tap)
@@ -67,7 +71,8 @@ js/
 ├─ tx-sheet.js        sheet tambah/edit transaksi (quick-add)
 ├─ recurring-sheet.js sheet konfirmasi "Awal Bulan" (post recurring)
 ├─ report-md.js       generate laporan finansial .md
-├─ utils.js           format, tanggal, toast, sheet, blur mode, copy clipboard, hard refresh
+├─ utils.js           format, tanggal, toast, sheet, blur mode, copy clipboard, hard refresh,
+│                      input nominal per mata uang
 └─ views/             home, transactions, budget, wealth, settings, accounts, categories,
                        goals, recurring, danger
 icons/
@@ -81,7 +86,8 @@ file manapun yang di-commit — konteks owner ada di `CLAUDE.local.md` (di-gitig
 
 Dokumentasi lebih lengkap buat development (aturan wajib, arsitektur detail, data model,
 known quirks) ada di `CLAUDE.md`; narasi historis "kenapa" di balik keputusan desain & insiden
-ada di `DECISIONS.md`; backlog task ada di `TASKS.md`.
+ada di `DECISIONS.md`; backlog task ada di `TASKS.md`; temuan audit yang belum diperbaiki ada di
+`BUGS.md`.
 
 ## Deploy (GitHub Pages)
 
