@@ -210,7 +210,9 @@ asset (list, sheet, History, goal-link, note default, report) — jangan nempel 
 `category` (free text) + `categorySource` (`"auto"`/`"manual"`) + `categoryHint` (sektor ·
 industri mentah TradingView): saham IDX diisi otomatis pas refresh harga (`tvCategory()`, kolom
 `sector`/`industry` di request scanner yang sama), yang `manual` ga pernah ditimpa; dikosongin di
-Edit Asset = balik otomatis. Kartu **Alokasi** (tab Invest) dan tabel "Alokasi Invest" di report
+Edit Asset = balik otomatis. Dua kartu donut di tab Invest (**Alokasi per Tipe** dan **Klasifikasi <tipe>**, terpisah; angka
+lengkapnya di daftar HTML samping donut, warna `ALLOC_COLORS` ngikut entitas bukan urutan nilai,
+maks 7 bagian + "Lainnya") dan tabel "Alokasi Invest" di report
 section 6 dua-duanya dari `allocationFromItems()` (% tipe dari total Invest, % kategori di dalam
 tipenya; FA & Claim ga ikut). Snapshot `breakdown.assets[]` nyimpen `label` & `category`.
 

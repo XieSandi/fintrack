@@ -473,9 +473,11 @@ function renderAssets(root, group = "invest") {
       </div>
       ${done.length > 0 ? `<div class="group-head" style="margin-top:14px"><span>✅ Selesai (${done.length})</span></div><div id="asset-done"></div>` : ""}
     </div>
-    ${group === "invest" ? allocationCard() : ""}
+    ${group === "invest" ? allocationCards() : ""}
     <button id="btn-add-asset" class="btn btn-primary btn-block">＋ Tambah Asset</button>
   `;
+
+  if (group === "invest") mountAllocationCharts(root);
 
   root.querySelector("#asset-filter").onchange = (e) => {
     assetFilter = e.target.value;
@@ -539,38 +541,128 @@ function renderAssets(root, group = "invest") {
   root.querySelector("#btn-add-asset").onclick = () => openAssetSheet(null, root, groupFilter || (group === "fa" ? "capex" : ""));
 }
 
-// Kartu Alokasi (tab Invest): porsi per tipe dari total Invest, dan per kategori di dalam tiap
-// tipe (bar kategori = porsi DI DALAM tipenya). Angkanya dari calc.js investAllocation() — fungsi
-// yang sama dipakai report .md. SENGAJA ga ikut filter tipe di atas (alokasi = gambaran semua).
-function allocationCard() {
+// ================= Alokasi (tab Invest) =================
+// DUA kartu terpisah, masing-masing satu donut + daftar angka di sampingnya:
+//   1. "Alokasi per Tipe"   — porsi tiap tipe asset dari total Invest.
+//   2. "Klasifikasi <tipe>" — porsi tiap kategori DI DALAM satu tipe (default: tipe terbesar yang
+//      punya kategori, biasanya Saham IDX); kalau lebih dari satu tipe punya kategori, ada tombol
+//      pilih tipe. Tipe tanpa kategori sama sekali ga ditawarin.
+// Angkanya dari calc.js investAllocation() — fungsi yang sama dipakai report .md. SENGAJA ga ikut
+// filter tipe di atas (alokasi = gambaran semua). Donut itu pelengkap: semua angka juga ada di
+// daftar (HTML) di sampingnya, jadi tetap kebaca kalau Chart.js belum ke-load / pas blur mode.
+//
+// Warna: 8 slot kategorikal mode gelap, udah lolos validator (CVD, kontras ≥3:1) di atas warna
+// kartu (#181d26). Warna NGIKUT ENTITAS, bukan urutan nilai: tipe pakai urutan ASSET_TYPES,
+// kategori pakai urutan abjad — jadi warna ga loncat-loncat pas nilainya saling salip.
+// "Belum dikategorikan" & "Lainnya" selalu abu-abu. Lebih dari 7 bagian → sisanya dilipat ke
+// "Lainnya" (JANGAN nambah warna ke-9).
+const ALLOC_COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+const ALLOC_NEUTRAL = "#5f6978";
+const ALLOC_MAX_PARTS = 7;
+let allocType = ""; // tipe yang lagi dibuka di kartu Klasifikasi ("" = otomatis)
+let allocDonuts = []; // [{ canvasId, parts }] — diisi allocationCards(), dipasang mountAllocationCharts()
+
+function foldParts(parts) {
+  if (parts.length <= ALLOC_MAX_PARTS) return parts;
+  const head = parts.slice(0, ALLOC_MAX_PARTS - 1);
+  const tail = parts.slice(ALLOC_MAX_PARTS - 1);
+  return [...head, {
+    label: `Lainnya (${tail.length})`, color: ALLOC_NEUTRAL, muted: true,
+    valueIDR: tail.reduce((s, x) => s + x.valueIDR, 0), pct: tail.reduce((s, x) => s + x.pct, 0),
+    sub: tail.map((x) => x.label).join(", "),
+  }];
+}
+
+function donutBlock(canvasId, parts, centerLabel, centerValue) {
+  allocDonuts.push({ canvasId, parts });
+  return `
+    <div class="alloc">
+      <div class="alloc-donut">
+        <canvas id="${canvasId}" role="img" aria-label="${escapeHtml(parts.map((x) => `${x.label} ${x.pct.toFixed(1)}%`).join(", "))}"></canvas>
+        <div class="alloc-center"><div class="label">${escapeHtml(centerLabel)}</div><div class="v">${blurNum(fmtShort(centerValue))}</div></div>
+      </div>
+      <div class="alloc-legend">
+        ${parts.map((x) => `
+        <div class="alloc-row">
+          <span class="alloc-swatch" style="background:${x.color}"></span>
+          <div class="alloc-name"><div style="color:${x.muted ? "var(--muted2)" : "var(--text)"}">${escapeHtml(x.label)}</div>${x.sub ? `<div class="sub">${escapeHtml(x.sub)}</div>` : ""}</div>
+          <div class="alloc-num"><b>${x.pct.toFixed(1)}%</b><div class="sub">${fmtIDR(x.valueIDR)}</div></div>
+        </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function allocationCards() {
+  allocDonuts = [];
   const alloc = investAllocation();
   if (alloc.total <= 0) return "";
-  const bar = (pct, color) => `<div class="progress" style="margin:4px 0 2px"><div style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%; background:${color}"></div></div>`;
-  const rows = alloc.types.map((t) => {
-    const showCats = t.categories.some((c) => c.name);
-    return `
-      <div style="margin-bottom:12px">
-        <div style="display:flex; justify-content:space-between; gap:8px; font-size:13px">
-          <span style="font-weight:700">${escapeHtml(ASSET_TYPES[t.type] || t.type)}</span>
-          <span><b>${t.pct.toFixed(1)}%</b> <span class="sub">· ${fmtIDR(t.valueIDR)}</span></span>
-        </div>
-        ${bar(t.pct, "var(--green)")}
-        ${showCats ? t.categories.map((c) => `
-        <div style="margin:6px 0 0 14px">
-          <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px">
-            <span style="color:${c.name ? "var(--text)" : "var(--muted)"}">${escapeHtml(c.name || "Belum dikategorikan")}</span>
-            <span>${c.pct.toFixed(1)}% <span class="sub">· ${fmtIDR(c.valueIDR)}</span></span>
-          </div>
-          ${bar(c.pct, "var(--blue)")}
-        </div>`).join("") : ""}
-      </div>`;
-  }).join("");
+  const typeOrder = Object.keys(ASSET_TYPES);
+  const colorOfType = (t) => ALLOC_COLORS[Math.max(0, typeOrder.indexOf(t)) % ALLOC_COLORS.length];
+  const typeParts = foldParts(alloc.types.map((t) => ({
+    label: ASSET_TYPES[t.type] || t.type, color: colorOfType(t.type), valueIDR: t.valueIDR, pct: t.pct,
+  })));
+
+  // Kartu 2: cuma tipe yang punya minimal satu asset berkategori.
+  const classifiable = alloc.types.filter((t) => t.categories.some((c) => c.name));
+  const sel = classifiable.find((t) => t.type === allocType) || classifiable[0];
+  let classCard = "";
+  if (sel) {
+    const names = sel.categories.map((c) => c.name).filter(Boolean).sort((x, y) => x.localeCompare(y));
+    const catParts = foldParts(sel.categories.map((c) => ({
+      label: c.name || "Belum dikategorikan",
+      color: c.name ? ALLOC_COLORS[names.indexOf(c.name) % ALLOC_COLORS.length] : ALLOC_NEUTRAL,
+      muted: !c.name, valueIDR: c.valueIDR, pct: c.pct, sub: c.members.join(", "),
+    })));
+    const selName = ASSET_TYPES[sel.type] || sel.type;
+    classCard = `
+    <div class="card">
+      <div class="card-title">Klasifikasi ${escapeHtml(selName)}</div>
+      ${classifiable.length > 1 ? `<div class="chart-tabs">${classifiable.map((t) => `<button data-alloc-type="${t.type}" class="${t.type === sel.type ? "active" : ""}">${escapeHtml(ASSET_TYPES[t.type] || t.type)}</button>`).join("")}</div>` : ""}
+      ${donutBlock("alloc-chart-class", catParts, selName, sel.valueIDR)}
+      <div class="sub" style="margin-top:10px">% dihitung dari total ${escapeHtml(selName)} (${sel.pct.toFixed(1)}% dari Invest). Kategori diatur di Edit Asset.</div>
+    </div>`;
+  }
   return `
     <div class="card">
-      <div class="card-title">Alokasi</div>
-      ${rows}
-      <div class="sub">% tipe = dari total Invest · % kategori = di dalam tipenya. Kategori diatur di Edit Asset.</div>
-    </div>`;
+      <div class="card-title">Alokasi per Tipe</div>
+      ${donutBlock("alloc-chart-type", typeParts, "Invest", alloc.total)}
+    </div>
+    ${classCard}`;
+}
+
+// Dipanggil SETELAH innerHTML kepasang (canvas-nya harus udah ada di DOM). Chart masuk ke
+// `charts` biar ikut destroyCharts() tiap render & ke-redraw pas blur di-toggle.
+function mountAllocationCharts(root) {
+  root.querySelectorAll("[data-alloc-type]").forEach((b) => {
+    b.onclick = () => { allocType = b.dataset.allocType; render(root.parentElement); };
+  });
+  allocDonuts.forEach(({ canvasId, parts }) => {
+    const canvas = root.querySelector(`#${canvasId}`);
+    if (!canvas) return;
+    if (!window.Chart) { canvas.closest(".alloc-donut").classList.add("hidden"); return; }
+    charts.push(new Chart(canvas, {
+      type: "doughnut",
+      data: {
+        labels: parts.map((x) => x.label),
+        datasets: [{
+          data: parts.map((x) => x.valueIDR), backgroundColor: parts.map((x) => x.color),
+          // Pemisah antar-segmen = CELAH 2px (spacing), bukan garis tepi.
+          borderWidth: 0, spacing: 2, borderRadius: 3, hoverOffset: 4,
+        }],
+      },
+      options: {
+        cutout: "68%", responsive: true, maintainAspectRatio: true, aspectRatio: 1,
+        layout: { padding: 4 },
+        plugins: {
+          legend: { display: false }, // legenda = daftar HTML di samping (ikut blur mode)
+          tooltip: { callbacks: { label: (ctx) => {
+            const x = parts[ctx.dataIndex];
+            return ` ${x.pct.toFixed(1)}% · ${isBlurred() ? BLUR_MASK : fmtIDRPlain(x.valueIDR)}`;
+          } } },
+        },
+      },
+    }));
+  });
 }
 
 function assetRow(a) {

@@ -359,7 +359,7 @@ export function tvCategory(sector, industry) {
 // ketemu; kategori kosong = `name: ""` (caller yang nentuin teks "Belum dikategorikan").
 // `pct` tipe = dari total; `pct` kategori = dari tipenya, `pctOfTotal` = dari total.
 export function allocationFromItems(items) {
-  const rows = (items || []).map((x) => ({ type: x.type, category: String(x.category || "").trim(), valueIDR: Number(x.valueIDR) || 0 }))
+  const rows = (items || []).map((x) => ({ type: x.type, category: String(x.category || "").trim(), valueIDR: Number(x.valueIDR) || 0, name: x.name || "" }))
     .filter((x) => x.valueIDR > 0);
   const total = rows.reduce((s, x) => s + x.valueIDR, 0);
   const byType = new Map();
@@ -368,10 +368,12 @@ export function allocationFromItems(items) {
     const t = byType.get(x.type);
     t.valueIDR += x.valueIDR;
     const key = x.category.toLowerCase().replace(/\s+/g, " ");
-    if (!t.cats.has(key)) t.cats.set(key, { name: x.category, valueIDR: 0, count: 0 });
+    if (!t.cats.has(key)) t.cats.set(key, { name: x.category, valueIDR: 0, count: 0, members: [] });
     const c = t.cats.get(key);
     c.valueIDR += x.valueIDR;
     c.count += 1;
+    // `members` = nama item (opsional, unik) buat keterangan "isinya apa aja" di kartu Klasifikasi.
+    if (x.name && !c.members.includes(x.name)) c.members.push(x.name);
   }
   const types = [...byType.values()].map((t) => ({
     type: t.type, valueIDR: t.valueIDR, pct: total > 0 ? (t.valueIDR / total) * 100 : 0,
@@ -388,7 +390,7 @@ export const isInvestAsset = (a) => !isFixedAsset(a) && a.type !== "receivable";
 // Alokasi grup Invest (tanpa Fixed Assets & Claim, tanpa asset yang udah dicairkan).
 export const investAllocation = (state, nowMonth) => allocationFromItems(
   state.assets.filter((a) => a.redeemed !== true && isInvestAsset(a))
-    .map((a) => ({ type: a.type, category: a.category, valueIDR: assetValueIDR(state, a, nowMonth) })));
+    .map((a) => ({ type: a.type, category: a.category, valueIDR: assetValueIDR(state, a, nowMonth), name: a.symbol || a.name })));
 
 export const totalFixedAssetsIDR = (state, nowMonth) =>
   state.assets.filter(isFixedAsset).reduce((s, a) => s + assetValueIDR(state, a, nowMonth), 0);
