@@ -13,7 +13,7 @@
 //   crypto    → CoinGecko                — TANPA API key
 //
 // Asset dengan manualOnly=true di-skip. Tipe lain (deposito, emas, dll) selalu manual.
-import { state } from "./store.js";
+import { state, tvCategory } from "./store.js";
 import { patch } from "./db.js";
 import { todayStr } from "./utils.js";
 
@@ -31,9 +31,12 @@ const keys = () => state.settings.apiKeys || {};
 // TradingView scanner: symbol di-prefix "IDX:" (mis. IDX:BBCA) biar match persis bursa
 // Indonesia. TANPA API key sama sekali — beda dari provider stock_id sebelumnya (iTick/FCS)
 // yang keduanya butuh key & berhenti gratis, jadi ga ada state "no_key" buat provider ini.
-// Response: {data:[{s:"IDX:BBCA", d:[<close>]}, ...]} — array `d` sesuai urutan `columns`.
+// Response: {data:[{s:"IDX:BBCA", d:[<close>, <sector>, <industry>]}, ...]} — array `d` sesuai
+// urutan `columns`. `sector`/`industry` (mis. "Finance" / "Major Banks") ikut diambil di request
+// yang SAMA buat kategori otomatis asset (lihat calc.js tvCategory) — bukan request tambahan.
 async function fetchIDX(symbols) {
   const prices = new Map();
+  const meta = new Map(); // SYMBOL -> { sector, industry }
   let error = null;
   try {
     // SENGAJA ga set header Content-Type: application/json — itu bukan CORS-safelisted
@@ -45,7 +48,7 @@ async function fetchIDX(symbols) {
       method: "POST",
       body: JSON.stringify({
         symbols: { tickers: symbols.map((s) => `IDX:${s}`), query: { types: [] } },
-        columns: ["close"],
+        columns: ["close", "sector", "industry"],
       }),
     });
     if (!res.ok) throw new Error(`TradingView HTTP ${res.status}`);
@@ -55,12 +58,13 @@ async function fetchIDX(symbols) {
       const sym = String(row?.s || "").split(":").pop().toUpperCase();
       const price = Number(row?.d?.[0]);
       if (sym && price > 0) prices.set(sym, price);
+      if (sym && (row?.d?.[1] || row?.d?.[2])) meta.set(sym, { sector: row.d[1] || "", industry: row.d[2] || "" });
     }
   } catch (e) {
     console.warn("[prices:idx]", e);
     error = String(e.message || e);
   }
-  return { prices, error };
+  return { prices, meta, error };
 }
 
 async function fetchUS(symbols) {
@@ -148,11 +152,22 @@ export async function refreshPrices() {
     else if (a.type === "crypto") price = rCrypto.prices.get(`${sym}|${a.currency}`);
 
     if (price > 0) {
-      updates.push(patch("assets", a.id, {
+      const data = {
         manualPrice: price,
         manualPriceUpdatedAt: todayStr(),
         priceSource: a.type === "stock_id" ? "tradingview" : a.type === "stock_us" ? "finnhub" : "coingecko",
-      }));
+      };
+      // Kategori otomatis (saham IDX doang — provider lain ga ngasih sektor di endpoint harganya).
+      // Kategori yang diisi/diubah user sendiri (`categorySource: "manual"`) GA PERNAH ditimpa.
+      const m = a.type === "stock_id" ? rIdx.meta?.get(sym) : null;
+      if (m && a.categorySource !== "manual") {
+        const cat = tvCategory(m.sector, m.industry);
+        const hint = [m.sector, m.industry].filter(Boolean).join(" · ");
+        if (cat && (cat !== a.category || hint !== a.categoryHint || a.categorySource !== "auto")) {
+          Object.assign(data, { category: cat, categorySource: "auto", categoryHint: hint });
+        }
+      }
+      updates.push(patch("assets", a.id, data));
       out.updated++;
     } else {
       const providerMissingKey = a.type === "stock_us" && rUs.error === "finnhub_no_key";

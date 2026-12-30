@@ -1236,3 +1236,24 @@ Chart.js: `<script>` tanpa `crossorigin` = respons opaque = SW ga pernah nge-cac
 komentar di `sw.js` ngeklaim chart jalan offline. Kurs pindah ke `api.frankfurter.dev/v1` (domain
 lama cuma redirect). Hapus kategori/akun ngecek referensi di luar transaksi. Icon kategori
 di-escape. Target Milestone bisa dikosongin (dulu dipaksa balik ke default).
+
+## Label asset & alokasi per kategori (2026-12)
+
+**Label = field baru, bukan nempel di `symbol`/`name`.** Kebutuhannya: satu saham kepecah di dua
+broker dengan avg & lot beda. Dua dokumen asset ber-symbol sama udah jalan dari dulu
+(`refreshPrices()` nge-loop semua asset, symbol di-dedupe cuma buat request), yang kurang cuma
+pembedanya. Opsi "tulis `ADRO-STOCKBIT` di symbol" ditolak (auto-refresh ga match TradingView);
+opsi "pakai `name`" ditolak (name = nama emiten, dan report/snapshot nampilin symbol, bukan name).
+Label ga dipakai buat matching apa pun — `capexSymbolSet()` & provider harga tetap baca `symbol`.
+
+**Kategori otomatis dari scanner TradingView, satu level, bahasa Indonesia.** Kolom `sector` +
+`industry` ikut di request harga yang sama (tanpa request tambahan). Dipetakan ke SATU kategori:
+industri bank/batubara/properti diangkat jadi kategori sendiri ("Bank", bukan "Finance"), sisanya
+terjemahan sektor. Dua level (sektor → industri) ditolak: "Major Banks" vs "Regional Banks" malah
+mecah hal yang mau dilihat sebagai satu ("bank berapa persen"). Override manual menang selamanya
+(`categorySource:"manual"`). Saham US/crypto/reksa dana: manual (provider harganya ga ngasih
+sektor di endpoint yang dipakai).
+
+**Alokasi cuma grup Invest.** FA (CAPEX/JHT) dan Claim ga ikut — sama dengan pemisahan tab
+Wealth. Satu fungsi pure (`allocationFromItems`) buat kartu di tab Invest dan report, biar
+angkanya ga bisa beda.

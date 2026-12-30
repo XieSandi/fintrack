@@ -213,6 +213,7 @@ export async function deleteAssetKeepHistory(assetId) {
   if (!asset) return;
   const snapshot = {
     symbol: asset.symbol || null, name: asset.name || null, type: asset.type || null,
+    label: asset.label || null,
     currency: asset.currency || "IDR", qtyless: asset.qtyless === true,
     debtorName: asset.type === "receivable" ? (asset.debtorName || null) : null,
   };
@@ -319,6 +320,10 @@ export async function upsertSnapshot() {
     // Piutang arsip (ditutup) juga di-exclude — nilainya udah 0 (receivableLocalValue), pola sama.
     assets: state.assets.filter((a) => a.redeemed !== true && !(a.type === "receivable" && a.isArchived === true)).map((a) => ({
       symbol: a.symbol || a.name, type: a.type, currency: a.currency,
+      // Label (pembeda asset ber-symbol sama) & kategori (alokasi) — additive/opsional, `null`
+      // kalau kosong. SENGAJA field terpisah, `symbol` di atas ga boleh ditempelin label
+      // (dipakai buat matching, mis. capexSymbolSet() di bawah). schemaVersion TIDAK naik.
+      label: a.label || null, category: a.category || null,
       quantity: Number(a.quantity) || 0,
       avgBuyPrice: Number(a.avgBuyPrice) || 0,
       // CAPEX ga punya "harga manual" — price-nya diturunkan dari penyusutan (lihat calc.js

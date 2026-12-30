@@ -120,6 +120,10 @@ export const totalFixedAssetsIDR = () => calc.totalFixedAssetsIDR(state, current
 export const totalInvestAssetsIDR = () => calc.totalInvestAssetsIDR(state, currentMonth());
 export const isFixedAsset = (a) => calc.isFixedAsset(a);
 export const isInvestAsset = (a) => calc.isInvestAsset(a);
+export const assetTitle = (a, preferName) => calc.assetTitle(a, preferName);
+export const tvCategory = (sector, industry) => calc.tvCategory(sector, industry);
+export const allocationFromItems = (items) => calc.allocationFromItems(items);
+export const investAllocation = () => calc.investAllocation(state, currentMonth());
 export const includeFixedAssetsSetting = () => calc.includeFixedAssetsSetting(state);
 export const isReceivable = (a) => calc.isReceivable(a);
 export const receivableLocalValue = (a) => calc.receivableLocalValue(a);

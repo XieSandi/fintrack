@@ -1,4 +1,4 @@
-import { state, goalSavedIDR, goalLinkedAssetsValueIDR, goalProgressIDR, assetValueIDR, effectiveRate } from "../store.js";
+import { state, goalSavedIDR, goalLinkedAssetsValueIDR, goalProgressIDR, assetValueIDR, effectiveRate, assetTitle } from "../store.js";
 import { add, patch, remove, saveOrder } from "../db.js";
 import {
   fmtIDR, fmtNum, fmtMoney, escapeHtml, toast, openSheet, closeSheet, sheetHead,
@@ -114,7 +114,7 @@ export function openGoalSheet(existing) {
       ${state.assets.map((a) => `
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; text-transform:none; letter-spacing:0; font-weight:400; color:var(--text)">
           <input type="checkbox" data-asset-link value="${a.id}" style="width:auto" ${linkedIds.has(a.id) ? "checked" : ""}/>
-          <span style="flex:1">${escapeHtml(a.symbol || a.name)}</span>
+          <span style="flex:1">${escapeHtml(assetTitle(a))}</span>
           <span class="sub">${fmtIDR(assetValueIDR(a))}</span>
         </label>`).join("")}
     </div>` : ""}

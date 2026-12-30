@@ -7,6 +7,7 @@ import {
   isCreditAccount, creditUsed, creditRemaining, totalCreditDebtIDR,
   isReceivable, receivableLocalValue, totalReceivablesIDR, includeReceivablesSetting,
   activeDebts, isDebtBorrow, isDebtPayment, debtTxKind, isCreditDebt, debtOutstanding,
+  assetTitle, investAllocation,
 } from "../store.js";
 import { add, patch, remove, updateSettings, deleteAssetKeepHistory, addAttachment, getAttachment } from "../db.js";
 
@@ -472,6 +473,7 @@ function renderAssets(root, group = "invest") {
       </div>
       ${done.length > 0 ? `<div class="group-head" style="margin-top:14px"><span>✅ Selesai (${done.length})</span></div><div id="asset-done"></div>` : ""}
     </div>
+    ${group === "invest" ? allocationCard() : ""}
     <button id="btn-add-asset" class="btn btn-primary btn-block">＋ Tambah Asset</button>
   `;
 
@@ -525,7 +527,7 @@ function renderAssets(root, group = "invest") {
     div.className = "asset-item";
     div.innerHTML = `
       <div>
-        <div class="asset-sym" style="font-size:13px; color:var(--muted2)">${escapeHtml(a.name || a.symbol)}</div>
+        <div class="asset-sym" style="font-size:13px; color:var(--muted2)">${escapeHtml(assetTitle(a, true))}</div>
         <div class="asset-meta">${a.type === "bond" ? "pokok udah dicairkan" : a.type === "capex" ? "udah dijual" : "udah dicairkan"}</div>
       </div>
       <div class="asset-right"><span class="sub">›</span></div>`;
@@ -535,6 +537,40 @@ function renderAssets(root, group = "invest") {
 
   // Default tipe di form ngikut grup tab (FA → capex) kalau filter ga nunjuk tipe spesifik.
   root.querySelector("#btn-add-asset").onclick = () => openAssetSheet(null, root, groupFilter || (group === "fa" ? "capex" : ""));
+}
+
+// Kartu Alokasi (tab Invest): porsi per tipe dari total Invest, dan per kategori di dalam tiap
+// tipe (bar kategori = porsi DI DALAM tipenya). Angkanya dari calc.js investAllocation() — fungsi
+// yang sama dipakai report .md. SENGAJA ga ikut filter tipe di atas (alokasi = gambaran semua).
+function allocationCard() {
+  const alloc = investAllocation();
+  if (alloc.total <= 0) return "";
+  const bar = (pct, color) => `<div class="progress" style="margin:4px 0 2px"><div style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%; background:${color}"></div></div>`;
+  const rows = alloc.types.map((t) => {
+    const showCats = t.categories.some((c) => c.name);
+    return `
+      <div style="margin-bottom:12px">
+        <div style="display:flex; justify-content:space-between; gap:8px; font-size:13px">
+          <span style="font-weight:700">${escapeHtml(ASSET_TYPES[t.type] || t.type)}</span>
+          <span><b>${t.pct.toFixed(1)}%</b> <span class="sub">· ${fmtIDR(t.valueIDR)}</span></span>
+        </div>
+        ${bar(t.pct, "var(--green)")}
+        ${showCats ? t.categories.map((c) => `
+        <div style="margin:6px 0 0 14px">
+          <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px">
+            <span style="color:${c.name ? "var(--text)" : "var(--muted)"}">${escapeHtml(c.name || "Belum dikategorikan")}</span>
+            <span>${c.pct.toFixed(1)}% <span class="sub">· ${fmtIDR(c.valueIDR)}</span></span>
+          </div>
+          ${bar(c.pct, "var(--blue)")}
+        </div>`).join("") : ""}
+      </div>`;
+  }).join("");
+  return `
+    <div class="card">
+      <div class="card-title">Alokasi</div>
+      ${rows}
+      <div class="sub">% tipe = dari total Invest · % kategori = di dalam tipenya. Kategori diatur di Edit Asset.</div>
+    </div>`;
 }
 
 function assetRow(a) {
@@ -601,7 +637,7 @@ function assetRow(a) {
   div.className = "asset-item";
   div.innerHTML = `
     <div>
-      <div class="asset-sym">${escapeHtml(a.name || a.symbol)}</div>
+      <div class="asset-sym">${escapeHtml(assetTitle(a, true))}</div>
       <div class="asset-meta">${metaLine}</div>
       <div class="stale-note">${staleLine}</div>
     </div>
@@ -636,6 +672,13 @@ export function openAssetSheet(existing, contentRoot, presetType = "") {
       <div id="a-symbol-wrap"><label id="a-symbol-label">Symbol / Kode</label><input id="a-symbol" placeholder="BBCA / VOO" value="${escapeHtml(a.symbol || "")}" /></div>
       <div><label id="a-name-label">Nama (opsional)</label><input id="a-name" placeholder="Bank Central Asia" value="${escapeHtml(a.name || "")}" /></div>
     </div>
+    <div class="row" id="a-tag-row">
+      <div><label>Label (opsional)</label><input id="a-label" maxlength="30" placeholder="cth: Stockbit" value="${escapeHtml(a.label || "")}" /></div>
+      <div id="a-category-wrap"><label>Kategori (opsional)</label><input id="a-category" maxlength="40" list="a-category-list" placeholder="cth: Bank" value="${escapeHtml(a.category || "")}" />
+        <datalist id="a-category-list">${[...new Set(state.assets.map((x) => String(x.category || "").trim()).filter(Boolean))].sort().map((c) => `<option value="${escapeHtml(c)}"></option>`).join("")}</datalist>
+      </div>
+    </div>
+    <div class="sub" id="a-tag-hint" style="margin:-4px 0 12px"></div>
     <div class="row" id="a-qty-row">
       <div id="a-qty-wrap"><label id="a-qty-label">Jumlah</label><input id="a-qty" inputmode="decimal" placeholder="10" value="${a.quantity ?? ""}" /></div>
       <div><label>Currency</label>
@@ -742,6 +785,17 @@ export function openAssetSheet(existing, contentRoot, presetType = "") {
     el.querySelector("#a-auto-hint").textContent = AUTO_HINTS[t] || "";
     el.querySelector("#a-manual-wrap").classList.toggle("hidden", !isAuto);
     el.querySelector("#a-recv-row").classList.toggle("hidden", !isRecvType);
+    // Label = pembeda asset ber-symbol sama (mis. satu saham di dua broker); kategori = dasar
+    // kartu Alokasi (cuma grup Invest, jadi di-hide buat CAPEX/JHT). Claim ga pakai dua-duanya.
+    el.querySelector("#a-tag-row").classList.toggle("hidden", isRecvType);
+    el.querySelector("#a-category-wrap").classList.toggle("hidden", isCapexType || isJhtType);
+    const autoCat = existing?.categorySource === "auto" && existing?.category;
+    el.querySelector("#a-tag-hint").classList.toggle("hidden", isRecvType || isCapexType || isJhtType);
+    el.querySelector("#a-tag-hint").textContent = autoCat
+      ? `Kategori otomatis dari TradingView${existing.categoryHint ? ` (${existing.categoryHint})` : ""}. Ubah teksnya kalau mau pakai kategori sendiri.`
+      : t === "stock_id"
+      ? "Label muncul di samping nama (ADRO · Stockbit). Kategori kosong = diisi otomatis pas refresh harga."
+      : "Label muncul di samping nama. Kategori dipakai buat kartu Alokasi.";
 
     // Symbol field DIREUSE jadi "Series Name" buat bond (mis. "ORI030T3") — bukan field baru,
     // biar `a.symbol || a.name` yang udah dipakai di mana-mana (assetRow, goal-link list,
@@ -807,6 +861,7 @@ export function openAssetSheet(existing, contentRoot, presetType = "") {
       // ga punya symbol sama sekali.
       symbol: isCapexNow ? "" : el.querySelector("#a-symbol").value.trim().toUpperCase(),
       name: el.querySelector("#a-name").value.trim(),
+      label: isRecvNow ? "" : el.querySelector("#a-label").value.trim(),
       quantity: (isCapexNow || isBondNow || isQtylessNow || isJhtNow) ? 1 : parseDec(el.querySelector("#a-qty").value),
       // JHT ga punya harga beli (dipaksa 0, field di-hide) — kenaikan saldo bukan gain.
       avgBuyPrice: (isBondNow || isJhtNow) ? 0 : parseDec(el.querySelector("#a-avg").value),
@@ -817,6 +872,17 @@ export function openAssetSheet(existing, contentRoot, presetType = "") {
       debtorName: isRecvNow ? el.querySelector("#a-recv-debtor").value.trim() : null,
       dueDate: isRecvNow ? (el.querySelector("#a-recv-due").value || null) : null,
     };
+    // Kategori: cuma ditulis kalau teksnya BERUBAH — diubah user = "manual" (auto-refresh ga
+    // bakal nimpa lagi), dikosongin = balik ke otomatis (diisi lagi pas refresh harga berikutnya).
+    // Ga disentuh = sumbernya ("auto"/"manual") tetap apa adanya.
+    if (!isRecvNow && !isCapexNow && !isJhtNow) {
+      const cat = el.querySelector("#a-category").value.trim();
+      if (cat !== String(existing?.category || "").trim()) {
+        data.category = cat;
+        data.categorySource = cat ? "manual" : null;
+        if (!cat) data.categoryHint = null;
+      }
+    }
     // Arsip KHUSUS piutang (ga bisa dihapus, cuma ditutup) — tipe lain ga punya field ini.
     if (isRecvNow) data.isArchived = !!el.querySelector("#a-recv-arch")?.checked;
     if (isCapexNow) {
@@ -929,7 +995,7 @@ function openBondCouponSheet(asset) {
   const hint = bondNextCouponHint(asset);
 
   const el = openSheet(`
-    ${sheetHead(`Catat Kupon: ${escapeHtml(asset.symbol || asset.name)}`)}
+    ${sheetHead(`Catat Kupon: ${escapeHtml(assetTitle(asset))}`)}
     ${hint ? `<div class="sub" style="margin-bottom:10px">💡 Kupon berikutnya ${hint.nextDate}: ≈ ${fmtIDR(hint.estAmount)} (sebelum pajak)</div>` : ""}
     <input id="bc-amount" class="amount-input" inputmode="numeric" placeholder="0" autocomplete="off" />
     <label>Ke Akun</label>
@@ -941,7 +1007,7 @@ function openBondCouponSheet(asset) {
       <div><label>Jam</label><input id="bc-time" type="time" value="${nowTimeStr()}" /></div>
     </div>
     <label>Catatan (opsional)</label>
-    <input id="bc-note" type="text" value="Kupon ${escapeHtml(asset.symbol || asset.name)}" />
+    <input id="bc-note" type="text" value="Kupon ${escapeHtml(assetTitle(asset))}" />
     <button id="bc-save" class="btn btn-primary btn-block" style="margin-top:18px">Simpan</button>
   `);
   const amountInput = el.querySelector("#bc-amount");
@@ -963,7 +1029,7 @@ function openBondCouponSheet(asset) {
     await add("transactions", {
       type: "income", amount, date, time, month: monthOf(date),
       accountId, categoryId: "cat_bunga",
-      note: note || `Kupon ${asset.symbol || asset.name}`,
+      note: note || `Kupon ${assetTitle(asset)}`,
     });
     toast("Kupon tercatat ✓");
   };
@@ -977,7 +1043,7 @@ export function openBondRedeemSheet(asset, existingTx = null) {
       ${sheetHead("Detail Pencairan Pokok")}
       <div class="sub" style="margin-bottom:10px">Ga bisa diedit — hapus &amp; catat ulang.</div>
       <div class="table-like">
-        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Bond</span><span>${escapeHtml(asset.symbol || asset.name)}</span></div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Bond</span><span>${escapeHtml(assetTitle(asset))}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Pokok Cair</span><span>${fmtMoney(existingTx.amount, acct?.currency)}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Ke Akun</span><span>${escapeHtml(acct?.name || "?")}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Tanggal</span><span>${existingTx.date}</span></div>
@@ -1008,7 +1074,7 @@ export function openBondRedeemSheet(asset, existingTx = null) {
   const isPastMaturity = asset.maturityDate && asset.maturityDate <= todayStr();
 
   const el = openSheet(`
-    ${sheetHead(`Cairkan Pokok: ${escapeHtml(asset.symbol || asset.name)}`)}
+    ${sheetHead(`Cairkan Pokok: ${escapeHtml(assetTitle(asset))}`)}
     ${!isPastMaturity ? `<div class="sub" style="margin-bottom:10px">⚠️ Belum jatuh tempo (${asset.maturityDate || "?"})</div>` : ""}
     <label>Nominal Pokok</label>
     <input id="br-amount" class="amount-input" inputmode="numeric" value="${fmtNum(principal)}" autocomplete="off" />
@@ -1043,7 +1109,7 @@ export function openBondRedeemSheet(asset, existingTx = null) {
       type: "transfer", amount, date, time, month: monthOf(date),
       accountId, toAccountId: null, categoryId: null,
       assetId: asset.id, assetDir: "redeem",
-      note: note || `Cairkan pokok ${asset.symbol || asset.name}`,
+      note: note || `Cairkan pokok ${assetTitle(asset)}`,
     });
     toast("Pokok obligasi dicairkan ✓");
   };
@@ -1065,7 +1131,7 @@ export function openFixedAssetSellSheet(asset, existingTx = null) {
     const partial = existingTx.assetDir === "sell";
     const isBuy = existingTx.assetDir === "buy"; // pembelian awal dari Tambah Asset (capex)
     const el = openSheet(`
-      ${sheetHead(`Detail ${isBuy ? "Pembelian" : verb}: ${escapeHtml(asset.name || asset.symbol)}`)}
+      ${sheetHead(`Detail ${isBuy ? "Pembelian" : verb}: ${escapeHtml(assetTitle(asset, true))}`)}
       <div class="sub" style="margin-bottom:10px">Ga bisa diedit — hapus &amp; catat ulang.</div>
       <div class="table-like">
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Jenis</span><span>${isBuy ? "Pembelian" : partial ? "Pencairan sebagian" : isCapex ? "Dijual (penuh)" : "Pencairan penuh"}</span></div>
@@ -1094,7 +1160,7 @@ export function openFixedAssetSellSheet(asset, existingTx = null) {
   }
   const bookValue = isCapex ? capexLocalValue(asset) : Number(asset.manualPrice) || 0;
   const el = openSheet(`
-    ${sheetHead(`${verb}: ${escapeHtml(asset.name || asset.symbol)}`)}
+    ${sheetHead(`${verb}: ${escapeHtml(assetTitle(asset, true))}`)}
     <label>${isCapex ? "Harga jual" : "Nominal dicairkan"} (${asset.currency})</label>
     <input id="fs-amount" class="amount-input" inputmode="numeric" value="${fmtNum(Math.round(bookValue))}" autocomplete="off" />
     <div id="fs-hint" class="sub" style="margin-top:4px"></div>
@@ -1137,7 +1203,7 @@ export function openFixedAssetSellSheet(asset, existingTx = null) {
     if (!date) return toast("Tanggal belum diisi");
     const full = isCapex || amount >= bookValue - 0.5;
     if (!confirmDialog(full
-      ? `${verb} ${asset.name || asset.symbol} ${fmtMoneyPlain(amount, asset.currency)}? Asset ditandai ${isCapex ? "terjual" : "dicairkan"}.`
+      ? `${verb} ${assetTitle(asset, true)} ${fmtMoneyPlain(amount, asset.currency)}? Asset ditandai ${isCapex ? "terjual" : "dicairkan"}.`
       : `Cairkan ${fmtMoneyPlain(amount, asset.currency)}? Sisa saldo ${fmtMoneyPlain(bookValue - amount, asset.currency)}.`)) return;
     closeSheet();
     if (full) await patch("assets", asset.id, { redeemed: true });
@@ -1146,7 +1212,7 @@ export function openFixedAssetSellSheet(asset, existingTx = null) {
       type: "transfer", amount, date, time, month: monthOf(date),
       accountId, toAccountId: null, categoryId: null,
       assetId: asset.id, assetDir: full ? "redeem" : "sell",
-      note: note || `${verb} ${asset.name || asset.symbol}`,
+      note: note || `${verb} ${assetTitle(asset, true)}`,
     });
     toast(full ? `${isCapex ? "Penjualan" : "Pencairan"} tercatat ✓ — asset kosong, bisa dihapus di Edit Asset` : "Pencairan sebagian tercatat ✓", 3500);
   };
@@ -1217,7 +1283,7 @@ function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
       ${sheetHead(isBuy ? "Detail Pembelian" : "Detail Penjualan")}
       <div class="sub" style="margin-bottom:10px">Ga bisa diedit — hapus &amp; catat ulang.</div>
       <div class="table-like">
-        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Asset</span><span>${escapeHtml(asset.symbol || asset.name)}</span></div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Asset</span><span>${escapeHtml(assetTitle(asset))}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Jumlah</span><span>${blurNum(asset.type === "stock_id" ? `${fmtNum(existingTx.assetQty)} lot` : String(existingTx.assetQty))}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Harga/unit</span><span>${fmtMoney(existingTx.assetPrice, asset.currency)}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">${isBuy ? "Dari" : "Ke"} Akun</span><span>${escapeHtml(acct?.name || "?")}</span></div>
@@ -1244,7 +1310,7 @@ function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
   const qtyLabel = asset.type === "stock_id" ? "Jumlah (lot)" : "Jumlah";
 
   const el = openSheet(`
-    ${sheetHead(isBuy ? `Catat Pembelian: ${escapeHtml(asset.symbol || asset.name)}` : `Catat Penjualan: ${escapeHtml(asset.symbol || asset.name)}`)}
+    ${sheetHead(isBuy ? `Catat Pembelian: ${escapeHtml(assetTitle(asset))}` : `Catat Penjualan: ${escapeHtml(assetTitle(asset))}`)}
     ${opts.prefillAmount ? `
     <div class="sub" style="margin-bottom:10px">📅 DCA rutin</div>
     <label>Nominal (Rp)</label>
@@ -1346,7 +1412,7 @@ function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
       type: "transfer", amount, date, time, month: monthOf(date),
       accountId, toAccountId: null, categoryId: null,
       assetId: asset.id, assetDir: dir, assetQty: qty, assetPrice: price,
-      note: note || `${isBuy ? "Beli" : "Jual"} ${asset.symbol || asset.name}`,
+      note: note || `${isBuy ? "Beli" : "Jual"} ${assetTitle(asset)}`,
     });
     opts.onSaved?.();
     // Jual habis → posisi kosong, asset-nya boleh dihapus (transaksi tetap ada, lihat openAssetSheet).
@@ -1369,7 +1435,7 @@ function openAssetTradeSheet(asset, dir, existingTx, opts = {}) {
 function openQtylessTradeSheet(asset, dir, existingTx, opts = {}) {
   const isBuy = dir === "buy";
   const isRecv = isReceivable(asset);
-  const who = asset.debtorName || asset.name || asset.symbol;
+  const who = asset.debtorName || assetTitle(asset, true);
   const L = isRecv ? {
     detailTitle: isBuy ? "Detail Pinjaman Keluar" : "Detail Pembayaran Claim",
     title: isBuy ? `Kasih Pinjaman: ${escapeHtml(who)}` : `Terima Pembayaran: ${escapeHtml(who)}`,
@@ -1382,11 +1448,11 @@ function openQtylessTradeSheet(asset, dir, existingTx, opts = {}) {
     deleteConfirm: `Hapus transaksi ${isBuy ? "pinjaman" : "pembayaran"} ini? Sisa claim bakal disesuaikan lagi.`,
   } : {
     detailTitle: isBuy ? "Detail Pembelian" : "Detail Penjualan/Penarikan",
-    title: isBuy ? `Catat Pembelian: ${escapeHtml(asset.symbol || asset.name)}` : `Catat Penjualan/Penarikan: ${escapeHtml(asset.symbol || asset.name)}`,
+    title: isBuy ? `Catat Pembelian: ${escapeHtml(assetTitle(asset))}` : `Catat Penjualan/Penarikan: ${escapeHtml(assetTitle(asset))}`,
     amountLabel: isBuy ? "Nominal Pembelian" : "Nominal Penjualan/Penarikan",
     valueWord: "Nilai", costWord: "Modal",
     notePh: isBuy ? "cth: nambah setoran" : "cth: tarik sebagian",
-    defaultNote: `${isBuy ? "Setor" : "Tarik"} ${asset.symbol || asset.name}`,
+    defaultNote: `${isBuy ? "Setor" : "Tarik"} ${assetTitle(asset)}`,
     overMsg: null,
     okToast: isBuy ? "Pembelian tercatat ✓" : "Penjualan/penarikan tercatat ✓",
     deleteConfirm: `Hapus transaksi ${isBuy ? "pembelian" : "penjualan/penarikan"} ini? Nilai${isBuy ? " & modal" : ""} asset bakal disesuaikan lagi.`,
@@ -1398,7 +1464,7 @@ function openQtylessTradeSheet(asset, dir, existingTx, opts = {}) {
       ${sheetHead(L.detailTitle)}
       <div class="sub" style="margin-bottom:10px">Ga bisa diedit — hapus &amp; catat ulang.</div>
       <div class="table-like">
-        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Asset</span><span>${escapeHtml(asset.symbol || asset.name)}</span></div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Asset</span><span>${escapeHtml(assetTitle(asset))}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Nominal</span><span>${fmtMoney(existingTx.amount, asset.currency)}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">${isBuy ? "Dari" : "Ke"} Akun</span><span>${escapeHtml(acct?.name || "?")}</span></div>
         <div style="display:flex; justify-content:space-between; padding:6px 0"><span class="sub">Tanggal</span><span>${existingTx.date}</span></div>

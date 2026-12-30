@@ -920,5 +920,56 @@ function makeState() {
   assertEqual(calc.totalCashIDR(s), 1500, "totalCashIDR: ikut naik abis redeem");
 }
 
+// ================= Label asset (assetTitle) =================
+{
+  assertEqual(calc.assetTitle({ symbol: "ADRO", name: "" }), "ADRO", "assetTitle: tanpa label = symbol doang");
+  assertEqual(calc.assetTitle({ symbol: "ADRO", label: " Stockbit " }), "ADRO · Stockbit", "assetTitle: label ditempel (di-trim)");
+  assertEqual(calc.assetTitle({ symbol: "BBCA", name: "Bank Central Asia", label: "Pluang" }, true), "Bank Central Asia · Pluang", "assetTitle: preferName pakai nama dulu");
+  assertEqual(calc.assetTitle({ symbol: "", name: "Laptop" }), "Laptop", "assetTitle: fallback ke name");
+  assertEqual(calc.assetTitle(null), "?", "assetTitle: asset null ga meledak");
+}
+
+// ================= Kategori otomatis TradingView (tvCategory) =================
+{
+  assertEqual(calc.tvCategory("Finance", "Major Banks"), "Bank", "tvCategory: Major Banks = Bank");
+  assertEqual(calc.tvCategory("Finance", "Regional Banks"), "Bank", "tvCategory: Regional Banks = Bank");
+  assertEqual(calc.tvCategory("Energy Minerals", "Coal"), "Batubara", "tvCategory: Coal = Batubara");
+  assertEqual(calc.tvCategory("Finance", "Real Estate Development"), "Properti", "tvCategory: real estate = Properti");
+  assertEqual(calc.tvCategory("Communications", "Wireless Telecommunications"), "Telekomunikasi", "tvCategory: sektor diterjemahin");
+  assertEqual(calc.tvCategory("Sektor Baru", "Apa Aja"), "Sektor Baru", "tvCategory: sektor ga dikenal dibalikin apa adanya");
+  assertEqual(calc.tvCategory("", ""), "", "tvCategory: kosong = kosong");
+}
+
+// ================= Alokasi (allocationFromItems / investAllocation) =================
+{
+  const a = calc.allocationFromItems([
+    { type: "stock_id", category: "Bank", valueIDR: 600 },
+    { type: "stock_id", category: " bank ", valueIDR: 100 },   // beda huruf/spasi = kategori yang sama
+    { type: "stock_id", category: "Batubara", valueIDR: 300 },
+    { type: "mutual_fund", category: "", valueIDR: 1000 },
+    { type: "crypto", category: "x", valueIDR: 0 },            // nilai 0 dibuang
+  ]);
+  assertEqual(a.total, 2000, "alokasi: total");
+  assertEqual(a.types.length, 2, "alokasi: tipe bernilai 0 ga ikut");
+  assertEqual(a.types.map((t) => `${t.type}:${t.pct}`).join(","), "stock_id:50,mutual_fund:50", "alokasi: % tipe dari total");
+  const st = a.types.find((t) => t.type === "stock_id");
+  assertEqual(st.categories.map((c) => `${c.name}:${c.valueIDR}:${c.pct}:${c.pctOfTotal}:${c.count}`).join(","), "Bank:700:70:35:2,Batubara:300:30:15:1", "alokasi: kategori digabung case-insensitive, % dari tipe & dari total");
+  assertEqual(a.types.find((t) => t.type === "mutual_fund").categories[0].name, "", "alokasi: tanpa kategori = nama kosong");
+  assertEqual(calc.allocationFromItems([]).total, 0, "alokasi: kosong aman");
+
+  const s = makeState();
+  s.assets = [
+    { id: "a1", type: "stock_id", symbol: "ADRO", label: "Pluang", category: "Batubara", quantity: 10, manualPrice: 2000, avgBuyPrice: 2000, currency: "IDR" },
+    { id: "a2", type: "stock_id", symbol: "ADRO", label: "Stockbit", category: "Batubara", quantity: 5, manualPrice: 2000, avgBuyPrice: 2000, currency: "IDR" },
+    { id: "a3", type: "stock_id", symbol: "BBCA", category: "Bank", quantity: 1, manualPrice: 7000, avgBuyPrice: 7000, currency: "IDR" },
+    { id: "a4", type: "jht", name: "JHT", quantity: 1, manualPrice: 9_000_000, currency: "IDR" },
+    { id: "a5", type: "receivable", name: "Claim", quantity: 1, manualPrice: 500_000, avgBuyPrice: 500_000, currency: "IDR", qtyless: true },
+  ];
+  const inv = calc.investAllocation(s, "2026-12");
+  assertEqual(inv.types.length, 1, "investAllocation: FA & claim ga ikut");
+  assertEqual(inv.total, calc.totalInvestAssetsIDR(s, "2026-12"), "investAllocation: total = totalInvestAssetsIDR");
+  assertEqual(inv.types[0].categories[0].name + ":" + inv.types[0].categories[0].count, "Batubara:2", "investAllocation: dua asset ber-symbol sama (beda label) digabung di kategorinya");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

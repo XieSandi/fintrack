@@ -1,7 +1,7 @@
 import {
   state, activeAccounts, activeGoals, accountBalances, totalCashIDR,
   netWorthIDR, rangeSummary, catById, acctById, effectiveRate, budgetsOfMonth,
-  spentByCategory, milestoneProgress,
+  spentByCategory, milestoneProgress, assetTitle,
 } from "../store.js";
 import {
   fmtIDR, fmtMoney, escapeHtml, dateLabel, currentMonth, todayStr, toDateStr, monthLabel,
@@ -330,7 +330,7 @@ export function txRow(t) {
         : asset
         ? isRecv
           ? `${isSell ? "Pembayaran claim" : "Pinjamkan"}: ${escapeHtml(recvWho)}`
-          : `${isRedeem ? (asset.type === "bond" ? "Cairkan Pokok" : asset.type === "capex" ? "Jual" : "Cairkan") : isSell ? (asset.type === "jht" ? "Cairkan sebagian" : "Jual") : "Beli"}: ${escapeHtml(asset.symbol || asset.name)}`
+          : `${isRedeem ? (asset.type === "bond" ? "Cairkan Pokok" : asset.type === "capex" ? "Jual" : "Cairkan") : isSell ? (asset.type === "jht" ? "Cairkan sebagian" : "Jual") : "Beli"}: ${escapeHtml(assetTitle(asset))}`
         : goal
         ? `${isWithdraw ? "Pencairan" : "Topup"}: ${escapeHtml(goal.name)}`
         : t.type === "transfer" ? `Transfer` : escapeHtml(cat?.name || "—")}${
@@ -349,7 +349,7 @@ export function txRow(t) {
         : asset
         ? isRecv
           ? (assetInflow ? `🤝 ${escapeHtml(recvWho)} → ${escapeHtml(acct?.name || "?")}` : `${escapeHtml(acct?.name || "?")} → 🤝 ${escapeHtml(recvWho)}`)
-          : (assetInflow ? `📈 ${escapeHtml(asset.symbol || asset.name)} → ${escapeHtml(acct?.name || "?")}` : `${escapeHtml(acct?.name || "?")} → 📈 ${escapeHtml(asset.symbol || asset.name)}`)
+          : (assetInflow ? `📈 ${escapeHtml(assetTitle(asset))} → ${escapeHtml(acct?.name || "?")}` : `${escapeHtml(acct?.name || "?")} → 📈 ${escapeHtml(assetTitle(asset))}`)
         : isWithdraw
         ? `🎯 ${escapeHtml(goal?.name || "?")} → ${escapeHtml(acct?.name || "?")}`
         : `${escapeHtml(acct?.name || "?")}${toAcct ? ` → ${escapeHtml(toAcct.name)}${

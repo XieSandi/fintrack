@@ -5,6 +5,7 @@ import {
   state, activeAccounts, activeGoals, activeDebts, accountBalances, totalCashIDR, totalAssetsIDR, totalCapexIDR, totalFixedAssetsIDR, includeFixedAssetsSetting, totalReceivablesIDR, totalDebtIDR,
   totalGoalSavingsIDR, netWorthIDR, netWorthFromParts, snapshotNetWorth, netWorthComposition, assetValueIDR, assetCostIDR, capexLocalValue, goalSavedIDR,
   goalLinkedAssetsValueIDR, effectiveRate, monthSummary, spentByCategory, budgetsOfMonth, catById, acctById, milestoneProgress, includeReceivablesSetting,
+  allocationFromItems, isInvestAsset,
 } from "./store.js";
 import {
   fmtIDRPlain, fmtMoneyPlain, fmtNum, monthLabel, addMonths, todayStr, currentMonth, milestonePaceLine,
@@ -13,6 +14,10 @@ import { ASSET_TYPES } from "./views/wealth.js";
 import { ACCT_TYPES } from "./views/accounts.js";
 
 const NA = "—";
+// Teks bebas user (label/kategori) yang masuk sel tabel: "|" bakal mecah kolom markdown.
+const cell = (v) => String(v ?? "").replace(/\|/g, "/");
+// Symbol + label ("ADRO · Stockbit") — label = pembeda asset ber-symbol sama (lihat calc.js assetTitle).
+const symLabel = (a) => cell(a.label ? `${a.symbol} · ${a.label}` : a.symbol);
 const pct = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const signed = (n) => `${n >= 0 ? "+" : "−"}${fmtIDRPlain(Math.abs(n))}`;
 
@@ -117,6 +122,7 @@ function buildPosition(month, isCurrentMonth) {
     // lagi di laporan sebagai baris Rp0 yang ga informatif.
     assets: state.assets.filter((a) => a.redeemed !== true && !(a.type === "receivable" && a.isArchived === true)).map((a) => ({
       symbol: a.symbol || a.name, type: a.type, currency: a.currency,
+      label: a.label || null, category: a.category || null,
       quantity: Number(a.quantity) || 0, avgBuyPrice: Number(a.avgBuyPrice) || 0,
       price: a.type === "capex" ? capexLocalValue(a) : Number(a.manualPrice) || 0,
       priceDate: a.type === "capex" ? todayStr() : (a.manualPriceUpdatedAt || null),
@@ -311,7 +317,7 @@ export function buildMonthlyReport(month) {
         const pPct = cost > 0 ? (p / cost) * 100 : 0;
         const atPar = val === cost;
         assetRows.push([
-          a.symbol, ASSET_TYPES[a.type] || a.type, NA,
+          symLabel(a), ASSET_TYPES[a.type] || a.type, NA,
           fmtIDRPlain(cost),
           atPar ? "par (100%)" : `${fmtIDRPlain(val)} (pasar sekunder)`,
           fmtIDRPlain(val),
@@ -323,7 +329,7 @@ export function buildMonthlyReport(month) {
       if (type === "jht") {
         // JHT: saldo manual, tanpa harga beli & P&L (cost = value, lihat calc.js blok JHT).
         assetRows.push([
-          a.symbol, ASSET_TYPES[a.type], NA, NA,
+          symLabel(a), ASSET_TYPES[a.type], NA, NA,
           `saldo ${fmtMoneyPlain(a.price, a.currency)} (${a.priceDate || "?"})`,
           fmtIDRPlain(val), NA, NA,
         ]);
@@ -343,7 +349,7 @@ export function buildMonthlyReport(month) {
       const p = val - cost;
       const pPct = cost > 0 ? (p / cost) * 100 : 0;
       assetRows.push([
-        a.symbol, ASSET_TYPES[a.type] || a.type,
+        symLabel(a), ASSET_TYPES[a.type] || a.type,
         // Qtyless ("Jumlah N/A") — quantity SELALU 1 di data tapi ga ada artinya buat
         // ditampilin, "N/A" polos (pola sama Qty bond, NA constant yang sama).
         a.qtyless ? NA : a.type === "stock_id" ? `${fmtNum(a.quantity)} lot` : String(a.quantity),
@@ -358,6 +364,25 @@ export function buildMonthlyReport(month) {
     const invPnl = invTotal - invCost;
     const invPnlPct = invCost > 0 ? (invPnl / invCost) * 100 : 0;
     lines.push(`**Total** — Nilai: ${fmtIDRPlain(invTotal)} · Invested: ${fmtIDRPlain(invCost)} · Unrealized P&L: ${invPnl >= 0 ? "+" : ""}${fmtIDRPlain(invPnl)} (${invPnl >= 0 ? "+" : ""}${invPnlPct.toFixed(1)}%)`);
+  }
+  // Alokasi grup Invest: porsi per tipe, lalu per kategori di dalam tipenya (calc.js
+  // allocationFromItems — fungsi yang SAMA dengan kartu Alokasi di tab Invest). Kategori cuma
+  // ditabelin kalau tipenya punya minimal satu asset berkategori.
+  const alloc = allocationFromItems(position.assets.filter(isInvestAsset));
+  if (alloc.total > 0) {
+    const allocRows = [];
+    alloc.types.forEach((t) => {
+      const tName = ASSET_TYPES[t.type] || t.type;
+      allocRows.push([`**${tName}**`, fmtIDRPlain(t.valueIDR), `${t.pct.toFixed(1)}%`, NA]);
+      if (t.categories.some((c) => c.name)) {
+        t.categories.forEach((c) => allocRows.push([
+          `↳ ${cell(c.name || "Belum dikategorikan")}`, fmtIDRPlain(c.valueIDR), `${c.pctOfTotal.toFixed(1)}%`, `${c.pct.toFixed(1)}%`,
+        ]));
+      }
+    });
+    lines.push("");
+    lines.push(`**📊 Alokasi Invest** (total ${fmtIDRPlain(alloc.total)}; tanpa Fixed Assets & Claim)`);
+    lines.push(mdTable(["Kelompok", "Nilai", "% dari Invest", "% dari tipenya"], allocRows));
   }
   // Baris informatif obligasi (TASK-4) — total pokok + estimasi kupon TAHUNAN (SEBELUM pajak,
   // kupon sendiri TETAP TIDAK dihitung otomatis per transaksi, lihat DECISIONS.md) + maturity

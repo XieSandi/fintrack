@@ -202,6 +202,18 @@ Id deterministik `{month}_{categoryId}`. `#/budget` juga punya doughnut "🥧 Pe
 priceSource, manualOnly, qtyless, ...field per tipe}`. Tipe: `stock_id` (qty LOT ×100),
 `stock_us`, `mutual_fund`, `deposito`, `gold`, `crypto`, `bond`, `jht`, `receivable`, `capex`, `other`.
 `AUTO_TYPES` (prices.js) = stock_id/stock_us/crypto; `manualOnly:true` skip refresh.
+
+**Label & kategori (additive, opsional).** `label` (free text) = pembeda asset yang `symbol`-nya
+sama (satu saham di dua broker = dua dokumen, symbol sama biar auto-refresh tetap match, label
+beda). Label CUMA tampilan: `assetTitle(a, preferName)` (calc.js) satu-satunya formatter judul
+asset (list, sheet, History, goal-link, note default, report) — jangan nempel label ke `symbol`.
+`category` (free text) + `categorySource` (`"auto"`/`"manual"`) + `categoryHint` (sektor ·
+industri mentah TradingView): saham IDX diisi otomatis pas refresh harga (`tvCategory()`, kolom
+`sector`/`industry` di request scanner yang sama), yang `manual` ga pernah ditimpa; dikosongin di
+Edit Asset = balik otomatis. Kartu **Alokasi** (tab Invest) dan tabel "Alokasi Invest" di report
+section 6 dua-duanya dari `allocationFromItems()` (% tipe dari total Invest, % kategori di dalam
+tipenya; FA & Claim ga ikut). Snapshot `breakdown.assets[]` nyimpen `label` & `category`.
+
 - **`nowMonth` WAJIB** dikirim ke `assetValueIDR()`/`totalAssetsIDR()`/`netWorthIDR()` — caller
   lewat store.js yang nyuntik `currentMonth()`.
 - **Tambah Asset = cuma daftarin ke list.** Jumlah/harga BOLEH kosong buat asset baru (validasi

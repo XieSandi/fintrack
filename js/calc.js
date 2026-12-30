@@ -312,9 +312,83 @@ export const totalCapexIDR = (state, nowMonth) =>
 // toggle sendiri. Toggle `settings.includeCapexInNetWorth` (nama field dipertahankan buat kompat
 // data lama) SEKARANG berarti "sertakan Fixed Assets" — ngatur CAPEX DAN JHT sekaligus, default
 // OFF (keputusan owner: JHT ga cepat dicairkan, jangan langsung dianggap net worth).
+// ================= Label & kategori asset =================
+// `label` (free text, opsional) — pembeda asset yang symbol-nya SAMA (mis. ADRO di dua broker:
+// dua dokumen asset, symbol dua-duanya "ADRO" biar auto-refresh harga tetap match TradingView,
+// label "Stockbit" / "Pluang"). SENGAJA field terpisah dari `symbol` (kunci provider harga) dan
+// `name` (nama panjang emiten) — label ga pernah dipakai buat matching apa pun, murni tampilan.
+// `assetTitle()` SATU-SATUNYA formatter judul asset (list, sheet, History, goal-link, report);
+// `preferName` = ikut kebiasaan lama tiap tempat (list pakai name dulu, sheet beli/jual pakai
+// symbol dulu). Aman buat `assetSnapshot` (asset yang udah dihapus) — field kosong = tanpa suffix.
+export function assetTitle(a, preferName = false) {
+  if (!a) return "?";
+  const base = (preferName ? (a.name || a.symbol) : (a.symbol || a.name)) || "?";
+  const label = String(a.label || "").trim();
+  return label ? `${base} · ${label}` : base;
+}
+
+// Kategori (sektor) otomatis dari TradingView scanner (kolom `sector` + `industry`, bahasa
+// Inggris) → satu kategori bahasa Indonesia buat breakdown alokasi. Industri yang sering dipakai
+// buat ngomongin porsi portofolio (bank, batubara, properti) diangkat jadi kategori sendiri,
+// sisanya ikut sektor. Sektor yang ga dikenal dibalikin apa adanya (lebih baik teks Inggris
+// daripada kosong). User bisa override manual di Edit Asset (`categorySource: "manual"`).
+const TV_SECTOR_ID = {
+  "Commercial Services": "Jasa Komersial", "Communications": "Telekomunikasi",
+  "Consumer Durables": "Barang Konsumen Tahan Lama", "Consumer Non-Durables": "Barang Konsumen",
+  "Consumer Services": "Jasa Konsumen", "Distribution Services": "Distribusi",
+  "Electronic Technology": "Teknologi Elektronik", "Energy Minerals": "Energi",
+  "Finance": "Keuangan", "Health Services": "Layanan Kesehatan", "Health Technology": "Farmasi & Alkes",
+  "Industrial Services": "Jasa Industri", "Miscellaneous": "Lain-lain",
+  "Non-Energy Minerals": "Tambang Non-Energi", "Process Industries": "Industri Proses",
+  "Producer Manufacturing": "Manufaktur", "Retail Trade": "Ritel", "Technology Services": "Teknologi",
+  "Transportation": "Transportasi", "Utilities": "Utilitas",
+};
+export function tvCategory(sector, industry) {
+  const sec = String(sector || "").trim();
+  const ind = String(industry || "").trim();
+  if (/\bbanks?\b/i.test(ind)) return "Bank";
+  if (/^coal$/i.test(ind)) return "Batubara";
+  if (/real estate/i.test(ind)) return "Properti";
+  return TV_SECTOR_ID[sec] || sec;
+}
+
+// Alokasi: porsi per tipe asset, lalu per kategori di dalam tiap tipe. PURE dari daftar item
+// `{type, category, valueIDR}` — dipakai tab Invest (asset live) DAN report .md (posisi live /
+// snapshot bulan lalu), biar angkanya ga pernah beda. Nilai ≤ 0 dibuang. Kategori disamain
+// tanpa peduli huruf besar/kecil & spasi ("bank" = "Bank "), nama yang tampil = yang pertama
+// ketemu; kategori kosong = `name: ""` (caller yang nentuin teks "Belum dikategorikan").
+// `pct` tipe = dari total; `pct` kategori = dari tipenya, `pctOfTotal` = dari total.
+export function allocationFromItems(items) {
+  const rows = (items || []).map((x) => ({ type: x.type, category: String(x.category || "").trim(), valueIDR: Number(x.valueIDR) || 0 }))
+    .filter((x) => x.valueIDR > 0);
+  const total = rows.reduce((s, x) => s + x.valueIDR, 0);
+  const byType = new Map();
+  for (const x of rows) {
+    if (!byType.has(x.type)) byType.set(x.type, { type: x.type, valueIDR: 0, cats: new Map() });
+    const t = byType.get(x.type);
+    t.valueIDR += x.valueIDR;
+    const key = x.category.toLowerCase().replace(/\s+/g, " ");
+    if (!t.cats.has(key)) t.cats.set(key, { name: x.category, valueIDR: 0, count: 0 });
+    const c = t.cats.get(key);
+    c.valueIDR += x.valueIDR;
+    c.count += 1;
+  }
+  const types = [...byType.values()].map((t) => ({
+    type: t.type, valueIDR: t.valueIDR, pct: total > 0 ? (t.valueIDR / total) * 100 : 0,
+    categories: [...t.cats.values()].map((c) => ({
+      ...c, pct: t.valueIDR > 0 ? (c.valueIDR / t.valueIDR) * 100 : 0, pctOfTotal: total > 0 ? (c.valueIDR / total) * 100 : 0,
+    })).sort((a, b) => b.valueIDR - a.valueIDR),
+  })).sort((a, b) => b.valueIDR - a.valueIDR);
+  return { total, types };
+}
+
 export const FIXED_ASSET_TYPES = ["capex", "jht"];
 export const isFixedAsset = (a) => FIXED_ASSET_TYPES.includes(a.type);
 export const isInvestAsset = (a) => !isFixedAsset(a) && a.type !== "receivable";
+// Alokasi grup Invest (tanpa Fixed Assets & Claim, tanpa asset yang udah dicairkan).
+export const investAllocation = (state, nowMonth) => allocationFromItems(
+  state.assets.filter((a) => a.redeemed !== true && isInvestAsset(a))
+    .map((a) => ({ type: a.type, category: a.category, valueIDR: assetValueIDR(state, a, nowMonth) })));
 
 export const totalFixedAssetsIDR = (state, nowMonth) =>
   state.assets.filter(isFixedAsset).reduce((s, a) => s + assetValueIDR(state, a, nowMonth), 0);
